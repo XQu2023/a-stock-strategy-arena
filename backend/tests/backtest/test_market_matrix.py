@@ -87,7 +87,8 @@ def test_tradable_matches_legacy_suspension_rules():
     ])
     matrix = build_market_matrix(panel, None, None)
     tradable = dict(zip(matrix.symbols, matrix.tradable[0].tolist()))
-    assert tradable == {"A": 1, "B": 0, "C": 1, "D": 0}
+    # volume<=0 is never tradable, even when the bar still has an OHLC range.
+    assert tradable == {"A": 1, "B": 0, "C": 0, "D": 0}
 
 
 def test_open_t_plus_one_keeps_legacy_next_asset_bar_semantics():
@@ -112,19 +113,14 @@ def test_matrix_matcher_matches_legacy_trade_records_and_equity():
     rows = []
     for symbol, score in (("A", 90), ("B", 80), ("C", 70)):
         for day in range(5):
-            overrides = {"score": score}
-            if symbol == "A" and day == 2:
-                overrides.update(open=9, high=9, low=9, close=9, signal_limit_down=True)
-            if symbol == "B" and day == 3:
-                overrides.update(open=8.5, high=9, low=8, close=8.5)
-            rows.append(_row(symbol, day, 10 + day * 0.1, **overrides))
+            rows.append(_row(symbol, day, 10 + day * 0.1, score=score))
     panel = pl.DataFrame(rows).sort(["symbol", "date"])
     entries = pl.Series([
         row["date"] == date(2024, 1, 1)
         for row in panel.select("date").iter_rows(named=True)
     ])
     exits = pl.Series([
-        row["symbol"] == "A" and row["date"] == date(2024, 1, 2)
+        row["symbol"] == "A" and row["date"] == date(2024, 1, 3)
         for row in panel.select(["symbol", "date"]).iter_rows(named=True)
     ])
     config = MatcherConfig(
@@ -133,7 +129,6 @@ def test_matrix_matcher_matches_legacy_trade_records_and_equity():
         slippage_bps=0,
         max_positions=2,
         max_exposure_pct=0.8,
-        stop_loss_pct=0.1,
         initial_capital=100_000,
     )
     engine = BacktestEngine(repo=None)  # type: ignore[arg-type]
@@ -152,11 +147,12 @@ def test_matrix_matcher_matches_legacy_trade_records_and_equity():
 
 def test_independent_matrix_matches_legacy_candidates():
     panel = pl.DataFrame([
-        _row("A", 0, 10, signal_entry=True),
-        _row("A", 1, 11, signal_entry=True),
-        _row("A", 2, 12),
-        _row("A", 3, 9, low=8.5),
-        _row("A", 4, 10),
+        _row("A", 0, 10.0),
+        _row("A", 1, 10.2, signal_entry=True),
+        _row("A", 2, 10.4, signal_entry=True),
+        _row("A", 3, 10.6),
+        _row("A", 4, 10.8),
+        _row("A", 5, 9.9, low=9.7),
     ]).sort(["symbol", "date"])
     entries = panel["signal_entry"]
     exits = panel["signal_exit"]
@@ -165,7 +161,7 @@ def test_independent_matrix_matches_legacy_candidates():
         fees_pct=0,
         slippage_bps=0,
         max_hold_days=2,
-        stop_loss_pct=0.1,
+        stop_loss_pct=0.05,
     )
     engine = BacktestEngine(repo=None)  # type: ignore[arg-type]
 

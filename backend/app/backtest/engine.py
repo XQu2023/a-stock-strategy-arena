@@ -27,6 +27,12 @@ from app.backtest.matrix import (
 )
 from app.config import settings
 from app.parquet import scan_enriched_parquet
+from app.research.tradability import (
+    MarketBar,
+    TradabilityContext,
+    TradabilityEngine,
+    execution_reason,
+)
 from app.tickflow.repository import KlineRepository
 
 logger = logging.getLogger(__name__)
@@ -71,6 +77,9 @@ class MatcherConfig:
     # 分钟K精确成交: 开启后, 信号触发日的成交价用当日分钟K优化
     # (有参考线→穿越价, 无参考线→VWAP)。数据缺失时降级为日K口径。
     minute_fill: bool = False
+    fill_policy: Literal["conservative", "permissive"] = "conservative"
+    asset_type: Literal["stock", "etf"] = "stock"
+    tradability_universe: object | None = None
 
     def __post_init__(self) -> None:
         # 解析最终口径: 优先 entry_fill/exit_fill, 否则回退到 matching (向后兼容)。
@@ -91,6 +100,102 @@ class MatcherConfig:
         # 卖出腿: 佣金 + 印花税 + 滑点。印花税未设时为 0 (向后兼容)。
         stamp = self.stamp_tax_pct if self.stamp_tax_pct is not None else 0.0
         return self._commission_pct() + stamp + self.slippage_bps / 10000.0
+
+
+def _label_date(label: str) -> date:
+    return date.fromisoformat(str(label)[:10])
+
+
+def _finite_positive(value: object) -> bool:
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    return bool(np.isfinite(number) and number > 0)
+
+
+def _matrix_cell_bar(matrix: MarketMatrix, time_id: int, asset_id: int) -> MarketBar:
+    def _axis(raw: np.ndarray | None, adj: np.ndarray) -> float:
+        source = raw if raw is not None else adj
+        return float(source[time_id, asset_id])
+
+    previous = None
+    if time_id > 0:
+        source = matrix.raw_close if matrix.raw_close is not None else matrix.close
+        value = float(source[time_id - 1, asset_id])
+        if np.isfinite(value) and value > 0:
+            previous = value
+    return MarketBar(
+        open=float(matrix.open[time_id, asset_id]),
+        high=float(matrix.high[time_id, asset_id]),
+        low=float(matrix.low[time_id, asset_id]),
+        close=float(matrix.close[time_id, asset_id]),
+        volume=float(matrix.volume[time_id, asset_id]),
+        previous_close=previous,
+        raw_open=_axis(matrix.raw_open, matrix.open),
+        raw_high=_axis(matrix.raw_high, matrix.high),
+        raw_low=_axis(matrix.raw_low, matrix.low),
+        raw_close=_axis(matrix.raw_close, matrix.close),
+    )
+
+
+def _matrix_tradability(
+    matrix: MarketMatrix,
+    time_id: int,
+    asset_id: int,
+    fill: float | None,
+    *,
+    side: Literal["buy", "sell"],
+    config: MatcherConfig,
+    held_since: date | None = None,
+) -> tuple[bool, str]:
+    engine = TradabilityEngine(
+        config.tradability_universe,  # type: ignore[arg-type]
+        t_plus_one=True,
+        fill_policy=config.fill_policy,
+    )
+    bar = _matrix_cell_bar(matrix, time_id, asset_id)
+    fill_price = fill
+    if fill is not None:
+        raw_close = bar.trade_close()
+        raw_open = bar.trade_open()
+        if (
+            raw_close is not None
+            and _finite_positive(bar.close)
+            and abs(float(fill) - float(bar.close)) <= 1e-6
+        ):
+            fill_price = raw_close
+        elif (
+            raw_open is not None
+            and _finite_positive(bar.open)
+            and abs(float(fill) - float(bar.open)) <= 1e-6
+        ):
+            fill_price = raw_open
+    ctx = TradabilityContext(
+        bar=bar,
+        asset_type=config.asset_type,
+        fill_price=fill_price,
+        held_since=held_since,
+    )
+    symbol = matrix.symbols[asset_id]
+    day = _label_date(matrix.timestamp_labels[time_id])
+    decision = (
+        engine.can_buy(symbol, day, ctx)
+        if side == "buy"
+        else engine.can_sell(symbol, day, ctx)
+    )
+    if decision.allowed:
+        return True, ""
+    return False, execution_reason(decision, side=side)
+
+
+def _held_since_from_pos(pos: dict | None) -> date | None:
+    if not pos:
+        return None
+    text = pos.get("entry_date")
+    if not text:
+        return None
+    return _label_date(str(text))
 
 
 @dataclass
@@ -409,11 +514,19 @@ class BacktestEngine:
         from app.tickflow.repository import enriched_dirname
 
         parquet_root = self.repo.store.data_dir / enriched_dirname(asset_type)
+        from app.research.provider import available_raw_fields, resolve_canonical_symbols
+
+        resolved_start = coverage_start or start
+        resolved_end = coverage_end or end
+        symbols = resolve_canonical_symbols(
+            self.repo, symbols, resolved_start, resolved_end, asset_type,
+        )
         instruments = self.repo.get_instruments_asset(asset_type)
         field_columns = (
             set(feature_plan.base_columns)
             | set(feature_plan.instrument_columns)
             | set(feature_plan.matrix_columns)
+            | available_raw_fields(parquet_root)
         )
         cache_root = (
             self.repo.store.data_dir / ".backtest_matrix_cache"
@@ -425,6 +538,7 @@ class BacktestEngine:
             if cache_profile is not None
             else frozenset(field_columns)
         )
+        cache_fields = frozenset(cache_fields) | available_raw_fields(parquet_root)
         cache_max_bytes = (
             cache_profile.max_disk_bytes
             if cache_profile is not None
@@ -437,7 +551,9 @@ class BacktestEngine:
             else None
         )
         try:
-            return load_market_data_matrix_from_parquet(
+            from app.research.canonical import use_raw_ohlcv
+
+            market = load_market_data_matrix_from_parquet(
                 parquet_root,
                 start,
                 end,
@@ -454,6 +570,7 @@ class BacktestEngine:
                 ),
                 source_generation=source_generation,
             )
+            return use_raw_ohlcv(market)
         except pa.ArrowException as exc:
             raise ValueError(f"direct market matrix parquet scan failed: {exc}") from exc
 
@@ -798,23 +915,31 @@ class BacktestEngine:
             return bool(flags[time_id, asset_id]) and same
 
         def _can_buy(time_id: int, asset_id: int) -> tuple[bool, str]:
-            if not matrix.tradable[time_id, asset_id]:
-                return False, "buy_suspended"
-            if not _valid_price(entry_prices[time_id, asset_id]):
-                return False, "buy_invalid_price"
-            if _one_price_limit(time_id, asset_id, "up"):
-                return False, "buy_limit_up"
-            return True, ""
+            return _matrix_tradability(
+                matrix,
+                time_id,
+                asset_id,
+                float(entry_prices[time_id, asset_id]),
+                side="buy",
+                config=config,
+            )
 
-        def _can_sell(time_id: int, asset_id: int, override: float | None) -> tuple[bool, str]:
-            if not matrix.tradable[time_id, asset_id]:
-                return False, "sell_suspended"
+        def _can_sell(
+            time_id: int,
+            asset_id: int,
+            override: float | None,
+            held_since: date | None = None,
+        ) -> tuple[bool, str]:
             price = override if override is not None else exit_prices[time_id, asset_id]
-            if not _valid_price(price):
-                return False, "sell_invalid_price"
-            if _one_price_limit(time_id, asset_id, "down"):
-                return False, "sell_limit_down"
-            return True, ""
+            return _matrix_tradability(
+                matrix,
+                time_id,
+                asset_id,
+                float(price) if price is not None else None,
+                side="sell",
+                config=config,
+                held_since=held_since,
+            )
 
         def _risk_exit(pos: dict, time_id: int, asset_id: int) -> tuple[str | None, float | None]:
             if pos.get("pending_exit_reason") or pos["entry_time"] == time_id:
@@ -878,7 +1003,9 @@ class BacktestEngine:
                         pos["blocked_exit_days"] += 1
                         _count("sell_minute_trigger_fallback")
                         return False
-            ok, blocked = _can_sell(time_id, asset_id, override)
+            ok, blocked = _can_sell(
+                time_id, asset_id, override, _held_since_from_pos(pos),
+            )
             if not ok:
                 if not pos.get("pending_exit_reason"):
                     pos["pending_exit_reason"] = reason
@@ -1196,9 +1323,9 @@ class BacktestEngine:
             if not valid_bar:
                 return True
             if has_volume and float(volumes[idx] or 0) <= 0:
-                same_price = max(o, h, l, c) - min(o, h, l, c) <= max(abs(c) * 1e-4, 0.01)
-                if same_price:
-                    return True
+                return True
+            if o == 0.0 and h == 0.0:
+                return True
             return False
 
         def _is_one_price_limit(idx: int, direction: str) -> bool:
@@ -1725,23 +1852,26 @@ class BacktestEngine:
             return bool(flag[time_id, asset_id]) and same_price
 
         def _can_buy(time_id: int, asset_id: int) -> tuple[bool, str]:
-            if not matrix.tradable[time_id, asset_id]:
-                return False, "buy_suspended"
-            if not _valid_price(entry_prices[time_id, asset_id]):
-                return False, "buy_invalid_price"
-            if _one_price_limit(time_id, asset_id, "up"):
-                return False, "buy_limit_up"
-            return True, ""
+            return _matrix_tradability(
+                matrix,
+                time_id,
+                asset_id,
+                float(entry_prices[time_id, asset_id]),
+                side="buy",
+                config=config,
+            )
 
         def _can_sell(time_id: int, asset_id: int, override: float | None = None) -> tuple[bool, str]:
-            if not matrix.tradable[time_id, asset_id]:
-                return False, "sell_suspended"
             price = override if override is not None else exit_prices[time_id, asset_id]
-            if not _valid_price(price):
-                return False, "sell_invalid_price"
-            if _one_price_limit(time_id, asset_id, "down"):
-                return False, "sell_limit_down"
-            return True, ""
+            return _matrix_tradability(
+                matrix,
+                time_id,
+                asset_id,
+                float(price) if price is not None else None,
+                side="sell",
+                config=config,
+                held_since=_held_since_from_pos(positions.get(asset_id)),
+            )
 
         def _mark_pending(
             asset_id: int,
@@ -2260,9 +2390,9 @@ class BacktestEngine:
             if not valid_bar:
                 return True
             if has_volume and float(volumes[idx] or 0) <= 0:
-                same_price = max(o, h, l, c) - min(o, h, l, c) <= max(abs(c) * 1e-4, 0.01)
-                if same_price:
-                    return True
+                return True
+            if o == 0.0 and h == 0.0:
+                return True
             return False
 
         def _is_one_price_limit(idx: int, direction: str) -> bool:

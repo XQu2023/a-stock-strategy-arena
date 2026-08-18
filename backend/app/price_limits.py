@@ -28,6 +28,14 @@ def board_limit_pct(symbol: str) -> float:
     return MAIN_BOARD_LIMIT
 
 
+def limit_depends_on_risk_warning(symbol: str, trade_date: date) -> bool:
+    """Main-board limits before 2026-07-06 are the only band that needs PIT ST."""
+    return (
+        board_limit_pct(symbol) == MAIN_BOARD_LIMIT
+        and trade_date < MAIN_BOARD_ST_LIMIT_CHANGE_DATE
+    )
+
+
 def price_limit_pct(
     symbol: str,
     trade_date: date,

@@ -50,7 +50,7 @@ except ImportError:
     prange = range
 
 _MATRIX_CACHE_VERSION = 1
-_DIRECT_MATRIX_LOADER_VERSION = 4
+_DIRECT_MATRIX_LOADER_VERSION = 5
 _MATRIX_AXIS_INDEX_VERSION = 1
 _ARROW_BATCH_SIZE = 131_072
 _SCORE_ASSET_CHUNK_SIZE = 256
@@ -539,6 +539,10 @@ class MarketMatrix:
     exit_signal_code: np.ndarray
     entry_signal_ids: tuple[str, ...]
     exit_signal_ids: tuple[str, ...]
+    raw_open: np.ndarray | None = None
+    raw_high: np.ndarray | None = None
+    raw_low: np.ndarray | None = None
+    raw_close: np.ndarray | None = None
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -980,7 +984,9 @@ def _build_market_data_matrix_from_dataset(
         arrays["close"],
         arrays["volume"],
     )
-    raw_close = fields.get("raw_close", arrays["close"])
+    raw_close = fields.get("raw_close")
+    if raw_close is None:
+        raw_close = np.full(arrays["close"].shape, np.nan, dtype=np.float64)
     limit_up_locked, limit_down_locked = _limit_lock_matrices(
         arrays["close"],
         raw_close,
@@ -1135,7 +1141,9 @@ def _build_market_data_matrix_cache_from_dataset(
         )
         _limit_lock_matrices(
             arrays["close"],
-            fields.get("raw_close", arrays["close"]),
+            fields["raw_close"] if "raw_close" in fields else np.full(
+                arrays["close"].shape, np.nan, dtype=np.float64,
+            ),
             seen,
             actual_dates,
             actual_symbols,
@@ -1386,8 +1394,6 @@ def _populate_matrix_derived_arrays(
             fields[name][:] = values[0]
         else:
             np.copyto(fields[name], values, where=seen)
-    if "raw_close" in wanted_fields and "raw_close" not in parquet_fields:
-        np.copyto(fields["raw_close"], arrays["close"])
     if "turnover_rate" in wanted_fields and "turnover_rate" not in parquet_fields:
         float_shares = fields.get("float_shares")
         if float_shares is None:
@@ -1444,6 +1450,7 @@ def _write_tradable_matrix(
             & np.isfinite(close[start:stop])
             & np.isfinite(volume[start:stop])
             & (volume[start:stop] > 0)
+            & ~((open_[start:stop] == 0) & (high[start:stop] == 0))
         )
         target[start:stop] = values.astype(np.uint8, copy=False)
 
@@ -2314,6 +2321,11 @@ def build_market_matrix_from_signals(
         exit_signal_code,
     )
 
+    raw_open = market.fields.get("raw_open")
+    raw_high = market.fields.get("raw_high")
+    raw_low = market.fields.get("raw_low")
+    raw_close = market.fields.get("raw_close")
+
     return MarketMatrix(
         timestamps=market.timestamps,
         timestamp_labels=market.timestamp_labels,
@@ -2338,6 +2350,10 @@ def build_market_matrix_from_signals(
         exit_signal_code=exit_signal_code,
         entry_signal_ids=signals.entry_signal_ids,
         exit_signal_ids=signals.exit_signal_ids,
+        raw_open=raw_open,
+        raw_high=raw_high,
+        raw_low=raw_low,
+        raw_close=raw_close,
     )
 
 
@@ -2713,17 +2729,9 @@ def _tradable_matrix(
     close: np.ndarray,
     volume: np.ndarray,
 ) -> np.ndarray:
-    present = _present_matrix(open_, high, low, close, volume)
-    valid_ohlc = present & ((open_ > 0) | (high > 0) | (low > 0) | (close > 0))
-    max_price = np.array(open_, dtype=np.float32, copy=True)
-    min_price = np.array(open_, dtype=np.float32, copy=True)
-    for values in (high, low, close):
-        np.fmax(max_price, values, out=max_price)
-        np.fmin(min_price, values, out=min_price)
-    spread = max_price - min_price
-    tolerance = np.maximum(np.abs(close) * np.float32(1e-4), np.float32(0.01))
-    suspended_zero_volume = ((volume <= 0) | np.isnan(volume)) & (spread <= tolerance)
-    return (valid_ohlc & ~suspended_zero_volume).astype(np.uint8)
+    from app.research.tradability import integrity_tradable_matrix
+
+    return integrity_tradable_matrix(open_, high, low, close, volume)
 
 
 def _present_matrix(

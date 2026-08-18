@@ -477,6 +477,7 @@ class StrategyBacktestConfig:
     # 市场环境过滤: {"states": ["strong",...], "min_score": 60}。
     # 强制 T-1: regime[T-1] 决定 entry[T](防未来函数)。None=不过滤。
     regime_filter: dict | None = None
+    fill_policy: Literal["conservative", "permissive"] = "conservative"
 
     def __post_init__(self) -> None:
         if self.entry_fill is None:
@@ -906,13 +907,18 @@ class StrategyBacktestService:
         t0 = time.perf_counter()
         run_id = uuid.uuid4().hex[:10]
         result_policy = result_policy or BacktestResultPolicy()
+        readiness_report = None
 
         def _err(msg: str) -> StrategyBacktestResult:
+            stats = {}
+            if readiness_report is not None:
+                stats["data_readiness"] = readiness_report.to_dict()
             return StrategyBacktestResult(
                 run_id=run_id,
                 config=self._config_to_dict(config),
                 error=msg,
                 elapsed_ms=(time.perf_counter() - t0) * 1000,
+                stats=stats,
             )
 
         # 获取策略定义
@@ -1014,6 +1020,8 @@ class StrategyBacktestService:
         panel: pl.DataFrame | None = None
         formal_range: pl.Series | None = None
         market_data: MarketDataMatrix | None = None
+        research_universe = None
+        readiness_report = None
         if prepared is not None:
             if s.execution_backend != "matrix_native":
                 return _err("共享基础矩阵只能用于 matrix_native 策略")
@@ -1073,6 +1081,9 @@ class StrategyBacktestService:
             matrix_data_cache_status = market_data.cache_status
             matrix_data_cache_hit = matrix_data_cache_status in {"exact", "covering"}
             matrix_data_cache_timing_ms = market_data.cache_timing_ms
+            market_data, research_universe, readiness_report = self._apply_canonical_integrity(
+                market_data, config.end, config.asset_type,
+            )
             formal_time_mask = self._matrix_date_range_mask(
                 market_data.timestamp_labels,
                 config.start,
@@ -1122,6 +1133,9 @@ class StrategyBacktestService:
             initial_capital=config.initial_capital,
             position_sizing=config.position_sizing,
             minute_fill=config.minute_fill,
+            fill_policy=config.fill_policy,
+            asset_type=config.asset_type if config.asset_type in ("stock", "etf") else "stock",
+            tradability_universe=research_universe,
         )
         t_signal = time.perf_counter()
         selection_stats: dict[str, int | bool]
@@ -1183,13 +1197,17 @@ class StrategyBacktestService:
                 )
             except ValueError as e:
                 return _err(str(e))
+            from app.research.canonical import apply_research_eligibility
+            signal_matrix = apply_research_eligibility(market_data, signal_matrix)
 
-            sim_market_data = slice_market_data_matrix(market_data, start_id, stop_id)
-            sim_signal_matrix = slice_signal_matrix(signal_matrix, start_id, stop_id)
-            sim_signal_matrix = apply_time_masks(
-                sim_signal_matrix,
-                entry_time_mask[start_id:stop_id],
-                exit_time_mask[start_id:stop_id],
+            sim_market_data, sim_signal_matrix, reference_price = self._slice_matching_window(
+                market_data,
+                signal_matrix,
+                start_id,
+                stop_id,
+                entry_time_mask,
+                exit_time_mask,
+                minute_fill=matcher_config.minute_fill,
             )
             timing_ms["signals_score"] = round((time.perf_counter() - t_signal) * 1000, 1)
             if not sim_signal_matrix.entry.any():
@@ -1223,6 +1241,10 @@ class StrategyBacktestService:
 
             if prepared is not None:
                 market_data = prepared.market_data
+                market_data, research_universe, readiness_report = self._apply_canonical_integrity(
+                    market_data, config.end, config.asset_type,
+                )
+                matcher_config.tradability_universe = research_universe
                 entry_time_mask = prepared.entry_time_mask
                 exit_time_mask = prepared.exit_time_mask
                 start_id = prepared.start_id
@@ -1296,13 +1318,17 @@ class StrategyBacktestService:
                         )
             except (TypeError, ValueError) as e:
                 return _err(f"矩阵策略信号计算失败: {e}")
+            from app.research.canonical import apply_research_eligibility
+            signal_matrix = apply_research_eligibility(market_data, signal_matrix)
 
-            sim_market_data = slice_market_data_matrix(market_data, start_id, stop_id)
-            sim_signal_matrix = slice_signal_matrix(signal_matrix, start_id, stop_id)
-            sim_signal_matrix = apply_time_masks(
-                sim_signal_matrix,
-                entry_time_mask[start_id:stop_id],
-                exit_time_mask[start_id:stop_id],
+            sim_market_data, sim_signal_matrix, reference_price = self._slice_matching_window(
+                market_data,
+                signal_matrix,
+                start_id,
+                stop_id,
+                entry_time_mask,
+                exit_time_mask,
+                minute_fill=matcher_config.minute_fill,
             )
             timing_ms["signals_score"] = round((time.perf_counter() - t_signal) * 1000, 1)
             if not sim_signal_matrix.entry.any():
@@ -1434,6 +1460,8 @@ class StrategyBacktestService:
         result.stats["matrix_data_cache_hit"] = matrix_data_cache_hit
         result.stats["matrix_data_cache_status"] = matrix_data_cache_status
         result.stats["matrix_data_cache_timing_ms"] = dict(matrix_data_cache_timing_ms)
+        if readiness_report is not None:
+            result.stats["data_readiness"] = readiness_report.to_dict()
         if prepared is not None:
             result.stats["shared_market_data_bytes"] = prepared.market_data.nbytes
             result.stats["shared_prepare_timing_ms"] = prepared.prepare_timing_ms
@@ -1825,6 +1853,71 @@ class StrategyBacktestService:
             basic_filter.update(override_filter)
         return basic_filter
 
+    def _apply_canonical_integrity(
+        self,
+        market: MarketDataMatrix,
+        cutoff: date,
+        asset_type: str,
+    ) -> tuple[MarketDataMatrix, object | None, object | None]:
+        from app.research.canonical import (
+            finalize_canonical_market,
+            matrix_dates,
+            present_mask,
+        )
+        from app.research.provider import load_adj_factors, universe_from_market
+
+        repo = getattr(self.engine, "repo", None)
+        instruments = (
+            repo.get_instruments_asset(asset_type)
+            if repo is not None
+            else pl.DataFrame()
+        )
+        universe = universe_from_market(
+            market.symbols,
+            matrix_dates(market),
+            present_mask(market),
+            instruments,
+            asset_type,
+        )
+        factors = load_adj_factors(repo, asset_type) if repo is not None else pl.DataFrame()
+        finalized, report = finalize_canonical_market(
+            market,
+            cutoff,
+            adj_factors=factors,
+            universe=universe,
+            asset_type=asset_type,
+            lifetimes=getattr(universe, "_lifetimes", ()),
+        )
+        return finalized, universe, report
+
+    @staticmethod
+    def _slice_matching_window(
+        market_data: MarketDataMatrix,
+        signal_matrix,
+        start_id: int,
+        stop_id: int,
+        entry_time_mask,
+        exit_time_mask,
+        *,
+        minute_fill: bool,
+    ):
+        """Keep one warmup bar so day-T limit checks still see T-1 close."""
+        match_start = max(int(start_id) - 1, 0)
+        sim_market = slice_market_data_matrix(market_data, match_start, stop_id)
+        sim_signals = slice_signal_matrix(signal_matrix, match_start, stop_id)
+        entry_mask = np.asarray(entry_time_mask[match_start:stop_id], dtype=bool)
+        exit_mask = np.asarray(exit_time_mask[match_start:stop_id], dtype=bool)
+        if match_start < start_id:
+            entry_mask = entry_mask.copy()
+            entry_mask[0] = False
+        sim_signals = apply_time_masks(sim_signals, entry_mask, exit_mask)
+        reference_price = (
+            rolling_mean(market_data.close, 5)[match_start:stop_id]
+            if minute_fill
+            else None
+        )
+        return sim_market, sim_signals, reference_price
+
     @staticmethod
     def _effective_signals(overrides: dict, key: str, default: list[str]) -> list[str]:
         value = overrides.get(key)
@@ -1975,6 +2068,7 @@ class StrategyBacktestService:
             "mode": c.mode,
             "holding_days": c.holding_days,
             "minute_fill": c.minute_fill,
+            "fill_policy": c.fill_policy,
         }
 
     @staticmethod

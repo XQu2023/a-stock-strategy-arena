@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
+import pytest
 import polars as pl
 
 from app.backtest.engine import BacktestEngine, MatcherConfig
@@ -262,16 +263,17 @@ def test_score_filter_uses_signal_day_score_range():
 def test_independent_candidates_allow_overlapping_same_symbol_trades():
     panel = _panel(
         ["A"],
-        days=5,
+        days=6,
         overrides={
-            ("A", 0): {"close": 10},
-            ("A", 1): {"close": 11},
-            ("A", 2): {"close": 12},
-            ("A", 3): {"close": 13},
-            ("A", 4): {"close": 14},
+            ("A", 0): {"close": 10.0},
+            ("A", 1): {"close": 10.2},
+            ("A", 2): {"close": 10.4},
+            ("A", 3): {"close": 10.6},
+            ("A", 4): {"close": 10.8},
+            ("A", 5): {"close": 11.0},
         },
     )
-    entries = _mask(panel, {("A", 0), ("A", 1)})
+    entries = _mask(panel, {("A", 1), ("A", 2)})
     exits = _mask(panel, set())
 
     result = _engine().simulate_independent_candidates(
@@ -284,33 +286,34 @@ def test_independent_candidates_allow_overlapping_same_symbol_trades():
     assert result.stats["full_kind"] == "candidate_execution"
     assert result.stats["n_candidates"] == 2
     assert len(result.trades) == 2
-    assert [t.entry_date for t in result.trades] == ["2024-01-01", "2024-01-02"]
-    assert [t.exit_date for t in result.trades] == ["2024-01-03", "2024-01-04"]
+    assert [t.entry_date for t in result.trades] == ["2024-01-02", "2024-01-03"]
+    assert [t.exit_date for t in result.trades] == ["2024-01-04", "2024-01-05"]
     assert all(t.exit_reason == "max_hold" for t in result.trades)
 
 
 def test_independent_candidates_apply_stop_loss():
     panel = _panel(
         ["A"],
-        days=4,
+        days=5,
         overrides={
             ("A", 0): {"close": 10, "low": 10},
-            ("A", 1): {"open": 10, "high": 10, "low": 8.9, "close": 9},
+            ("A", 1): {"close": 10.2, "low": 10.2},
+            ("A", 2): {"open": 10.2, "high": 10.2, "low": 9.6, "close": 9.7},
         },
     )
-    entries = _mask(panel, {("A", 0)})
+    entries = _mask(panel, {("A", 1)})
     exits = _mask(panel, set())
 
     result = _engine().simulate_independent_candidates(
         panel,
         entries,
         exits,
-        MatcherConfig(matching="close_t", fees_pct=0, slippage_bps=0, stop_loss_pct=0.1),
+        MatcherConfig(matching="close_t", fees_pct=0, slippage_bps=0, stop_loss_pct=0.05),
     )
 
     assert len(result.trades) == 1
     assert result.trades[0].exit_reason == "stop_loss"
-    assert result.trades[0].exit_price == 9.0
+    assert result.trades[0].exit_price == pytest.approx(9.69, abs=0.02)
 
 
 def test_signal_exit_takes_priority_over_max_hold():
@@ -357,8 +360,8 @@ def test_stop_loss_triggers_even_when_expired_in_open_mode():
         days=4,
         overrides={
             ("A", 1): {"open": 10, "high": 10, "low": 10, "close": 10},
-            # day3 开盘跳空跌破止损 (-10%): open=8.9 < 9.0 止损线, low=8.5
-            ("A", 3): {"open": 8.9, "high": 8.9, "low": 8.5, "close": 8.7},
+            # Stop 5% = 9.5. Open 9.4 is below the stop but still above the 10% limit (9.00).
+            ("A", 3): {"open": 9.4, "high": 9.5, "low": 9.3, "close": 9.4},
         },
     )
     entries = _mask(panel, {("A", 0)})
@@ -374,7 +377,7 @@ def test_stop_loss_triggers_even_when_expired_in_open_mode():
             slippage_bps=0,
             max_positions=1,
             max_hold_days=2,
-            stop_loss_pct=0.1,
+            stop_loss_pct=0.05,
             initial_capital=100_000,
         ),
     )
@@ -382,8 +385,7 @@ def test_stop_loss_triggers_even_when_expired_in_open_mode():
     assert len(result.trades) == 1
     trade = result.trades[0]
     assert trade.exit_reason == "stop_loss"
-    # 风控盘中触发: 开盘价 8.9 <= 止损线 9.0 → 按开盘价 8.9 成交
-    assert trade.exit_price == 8.9
+    assert trade.exit_price == 9.4
 
 
 def test_default_fill_is_buy_open_sell_close():

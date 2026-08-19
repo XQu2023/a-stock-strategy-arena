@@ -11,7 +11,8 @@ from typing import Literal
 
 import numpy as np
 
-from app.price_limits import limit_depends_on_risk_warning, numpy_limit_price, price_limit_pct
+from app.price_limits import limit_depends_on_risk_warning, price_limit_pct
+from app.research.tushare.limits import canonical_limit_prices
 from app.research.universe import HistoricalUniverse, InstrumentRecord
 
 AssetType = Literal["stock", "etf"]
@@ -70,7 +71,7 @@ def execution_reason(decision: TradabilityDecision, *, side: Literal["buy", "sel
     reason = decision.reason
     if reason in {
         "buy_limit_up", "sell_limit_down", "buy_invalid_price", "sell_invalid_price",
-        "unknown_st_status",
+        "unknown_st_status", "ineligible", "unknown_limit",
     }:
         return reason
     if side == "buy":
@@ -117,6 +118,13 @@ class TradabilityContext:
     instrument: InstrumentRecord | None = None
     fill_price: float | None = None
     held_since: date | None = None
+    # Canonical historical limits. None means legacy derived fallback.
+    limit_up: float | None = None
+    limit_down: float | None = None
+    limit_source: str = "unknown"
+    # Research eligibility. None = do not consult Gate (legacy production).
+    # False = fail closed before any price is applied.
+    eligible: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -126,6 +134,9 @@ class TradabilityDecision:
     limit_pct: float | None = None
     limit_price: float | None = None
     st_status: str = "not_applicable"
+    limit_source: str = "unknown"
+    limit_up: float | None = None
+    limit_down: float | None = None
 
 
 class TradabilityEngine:
@@ -241,9 +252,12 @@ class TradabilityEngine:
         st_status, is_risk_warning = _risk_warning_for_limits(
             context.asset_type, instrument,
         )
-        # Fail closed only when a PIT universe/instrument is attached and ST is
-        # still unknown. Matcher-only tests without a universe are not a PIT
-        # research path; canonical always attaches HistoricalUniverse.
+        if context.eligible is False:
+            return TradabilityDecision(
+                False, "ineligible", st_status=st_status, limit_source="unused",
+            )
+        # Eligibility / UNKNOWN ST is a separate fact from canonical prices.
+        # Valid same-day actuals must not bypass fail-closed unknown ST.
         if (
             context.asset_type != "etf"
             and st_status == "unknown"
@@ -251,24 +265,47 @@ class TradabilityEngine:
             and (self.universe is not None or instrument is not None)
         ):
             return TradabilityDecision(
-                False, "unknown_st_status", st_status=st_status,
+                False, "unknown_st_status", st_status=st_status, limit_source="unused",
             )
         previous = context.bar.limit_reference()
-        if not _valid_price(previous):
-            return TradabilityDecision(
-                False, f"{prefix}_unknown_previous_close", st_status=st_status,
-            )
-        limit_pct = price_limit_pct(
-            symbol,
-            trade_date,
-            is_risk_warning=is_risk_warning,
+        actual_up = context.limit_up if _valid_price(context.limit_up) else None
+        actual_down = context.limit_down if _valid_price(context.limit_down) else None
+        # Legacy production has no universe ST metadata. Keep derived fallback
+        # with is_risk_warning=False (same as pre-Architecture A).
+        price_st = st_status
+        if (
+            st_status == "unknown"
+            and self.universe is None
+            and instrument is None
+        ):
+            price_st = "normal"
+        up_limit, down_limit, source = canonical_limit_prices(
+            actual_up=actual_up,
+            actual_down=actual_down,
+            symbol=symbol,
+            trade_date=trade_date,
+            st_status=price_st,
+            pre_close=previous,
         )
+        if source == "unknown" or not _valid_price(up_limit) or not _valid_price(down_limit):
+            if (
+                (actual_up is None or actual_down is None)
+                and not _valid_price(previous)
+            ):
+                return TradabilityDecision(
+                    False, f"{prefix}_unknown_previous_close", st_status=st_status,
+                    limit_source=source,
+                )
+            return TradabilityDecision(
+                False, "unknown_limit", st_status=st_status, limit_source=source,
+            )
         up = side == "buy"
-        limit_price = float(numpy_limit_price(
-            np.array([float(previous)], dtype=np.float64),
-            np.array([limit_pct], dtype=np.float64),
-            up=up,
-        )[0])
+        limit_price = float(up_limit if up else down_limit)
+        limit_pct = None
+        if source == "rule_fallback":
+            limit_pct = price_limit_pct(
+                symbol, trade_date, is_risk_warning=is_risk_warning,
+            )
         fill = context.fill_price
         if fill is None:
             fill = context.bar.trade_close()
@@ -279,6 +316,9 @@ class TradabilityEngine:
                 limit_pct=limit_pct,
                 limit_price=limit_price,
                 st_status=st_status,
+                limit_source=source,
+                limit_up=up_limit,
+                limit_down=down_limit,
             )
         at_limit = _at_limit(float(fill), limit_price, up=up)
         one_word = _is_one_price_limit(context.bar, limit_price, up=up)
@@ -290,6 +330,9 @@ class TradabilityEngine:
                 limit_pct=limit_pct,
                 limit_price=limit_price,
                 st_status=st_status,
+                limit_source=source,
+                limit_up=up_limit,
+                limit_down=down_limit,
             )
         return TradabilityDecision(
             True,
@@ -297,6 +340,9 @@ class TradabilityEngine:
             limit_pct=limit_pct,
             limit_price=limit_price,
             st_status=st_status,
+            limit_source=source,
+            limit_up=up_limit,
+            limit_down=down_limit,
         )
 
 

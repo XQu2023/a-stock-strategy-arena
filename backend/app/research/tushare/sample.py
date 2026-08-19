@@ -10,7 +10,7 @@ import polars as pl
 
 from app.price_limits import BJ_BOARD_START, CHINEXT_BOARD_START, STAR_BOARD_START
 from app.research.tushare.mapping import (
-    STUDY_START,
+    RESEARCH_START_DATE,
     board_of,
     parse_tushare_date,
     st_kind_from_row,
@@ -236,7 +236,7 @@ def classify_basics(
     cap_off_symbols: set[str] | None = None,
     suspend_symbols: set[str] | None = None,
     multi_adj_symbols: set[str] | None = None,
-    study_start: date = STUDY_START,
+    study_start: date = RESEARCH_START_DATE,
     stage_start: date | None = None,
     stage_end: date | None = None,
     trading_days: list[date] | None = None,

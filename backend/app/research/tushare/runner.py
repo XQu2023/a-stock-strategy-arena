@@ -9,6 +9,11 @@ from typing import Any
 import polars as pl
 
 from app.market_time import cn_today
+from app.research.tushare.attribution import (
+    attribute_missing_ohlc,
+    attribute_unknown_verdicts,
+    summarize_unknown_records,
+)
 from app.research.tushare.audit import (
     AuditResult,
     CoverageTables,
@@ -16,6 +21,7 @@ from app.research.tushare.audit import (
     apply_limit_summary,
     compare_limits,
     decide_verdict,
+    empty_anomaly_impact,
     evaluate_snapshots,
     pit_poison_test,
     suspension_stats,
@@ -26,13 +32,19 @@ from app.research.tushare.fetch import FetchFailure, TushareFetcher
 from app.research.tushare.limits import parse_limit_price
 from app.research.tushare.mapping import (
     MIN_FACTOR_CHANGES,
-    STUDY_START,
+    RESEARCH_START_DATE,
+    UNSUPPORTED_LIMITED_HISTORICAL_ZONE_START,
     adj_factor_events,
+    archive_fetch_start,
     board_of,
     count_factor_changes,
     daily_to_raw_ohlcv,
     parse_tushare_date,
+    research_boundary,
     risk_intervals_from_stock_st,
+    sample_audit_stem,
+    stage_audit_stem,
+    summary_audit_stem,
 )
 from app.research.tushare.normalize import (
     attach_st_intervals,
@@ -67,7 +79,7 @@ def study_window(stage: str, trading_days: list[date]) -> tuple[date, date]:
     end = latest_complete_session(trading_days) or (cn_today() - timedelta(days=1))
     if stage == "A":
         return STAGE_A_START, min(STAGE_A_END, end)
-    return STUDY_START, end
+    return RESEARCH_START_DATE, end
 
 
 def build_sample(
@@ -83,9 +95,8 @@ def build_sample(
     eligible, _exclusions, _expected = partition_window_candidates(
         basics, stage_start=start, stage_end=end, trading_days=trading_days,
     )
-    st_rows, st_ok = fetcher.stock_st_range(start, end)
-    if not st_ok:
-        st_rows = pl.DataFrame()
+    st_result = fetcher.stock_st_range(start, end)
+    st_rows = st_result.frame
     st_symbols, star_st, cap_off = st_tags_in_window(
         st_rows, stage_start=start, stage_end=end, trading_days=trading_days,
     )
@@ -95,6 +106,7 @@ def build_sample(
     )
     multi_adj, poison_pref = _discover_multi_adj(
         fetcher, sorted(eligible), start, end, adj_horizon,
+        fetch_start=archive_fetch_start(stage, start),
     )
     buckets = classify_basics(
         basics,
@@ -127,13 +139,14 @@ def _discover_multi_adj(
     start: date,
     end: date,
     adj_horizon: date,
+    fetch_start: date,
 ) -> tuple[set[str], set[str]]:
     """J_multi_adj from real factor changes. Prefer a change after stage cutoff."""
     del start
     multi: set[str] = set()
     poison: set[str] = set()
     for symbol in eligible[:MULTI_ADJ_PROBE]:
-        frame = fetcher.adj_factor(symbol, STUDY_START, adj_horizon)
+        frame = fetcher.adj_factor(symbol, fetch_start, adj_horizon)
         if frame is None or frame.is_empty():
             continue
         counts = count_factor_changes(frame)
@@ -161,7 +174,7 @@ def audit_stage(
     if basics.is_empty():
         result = AuditResult(
             stage=stage,
-            start=STUDY_START,
+            start=RESEARCH_START_DATE if stage in {"B", "C"} else STAGE_A_START,
             end=cn_today(),
             coverage=CoverageTables(),
             suspension=SuspensionStats(),
@@ -172,16 +185,20 @@ def audit_stage(
             gaps=["STOCK_BASIC_EMPTY"],
         )
         payload = result.to_dict()
-        cache.write_audit(f"stage_{stage}", payload)
+        cache.write_audit(stage_audit_stem(stage, result.start), payload)
         return payload
 
-    cal = fetcher.trade_cal(STUDY_START, cn_today(), "SSE")
+    cal = fetcher.trade_cal(UNSUPPORTED_LIMITED_HISTORICAL_ZONE_START, cn_today(), "SSE")
     start, end = study_window(stage, cal)
     window_days = [day for day in cal if start <= day <= end]
+    fetch_start = archive_fetch_start(stage, start)
     adj_horizon = latest_complete_session(cal) or cn_today()
     composition = build_sample(
         fetcher, basics, stage, start, end, window_days, adj_horizon,
     )
+    st_result = fetcher.last_stock_st_range
+    if st_result is None:
+        st_result = fetcher.stock_st_range(start, end)
     basic_by_symbol = {
         str(row["ts_code"]): row for row in basics.iter_rows(named=True)
     }
@@ -203,6 +220,10 @@ def audit_stage(
     mismatches = []
     changed_symbols: list[str] = []
     last_change: dict[str, date] = {}
+    observed_st_dates: dict[str, list[date]] = {}
+    list_dates: dict[str, date | None] = {}
+    delist_dates: dict[str, date | None] = {}
+    daily_cache_missing_symbols: set[str] = set()
 
     for member in composition.members:
         row = basic_by_symbol.get(member.symbol)
@@ -223,23 +244,40 @@ def audit_stage(
             study_start=start,
             study_end=end,
         )
-        daily = fetcher.daily(member.symbol, start, end)
-        adj = fetcher.adj_factor(member.symbol, STUDY_START, adj_horizon)
-        limits = fetcher.stk_limit(member.symbol, start, end)
-        halted = fetcher.suspend_d(member.symbol, start, end)
-        st_rows, st_ok = fetcher.stock_st(member.symbol, start, end)
+        daily = fetcher.daily(member.symbol, fetch_start, end)
         if daily is None:
-            daily = pl.DataFrame()
-        if st_rows is None:
-            st_rows = pl.DataFrame()
-            st_ok = False
-        intervals, st_known = risk_intervals_from_stock_st(
-            st_rows,
-            query_ok=st_ok,
-            coverage_complete=st_ok,
-            study_start=start,
-            study_end=end,
-        )
+            daily_cache_missing_symbols.add(member.symbol)
+        adj = fetcher.adj_factor(member.symbol, fetch_start, adj_horizon)
+        limits = fetcher.stk_limit(member.symbol, fetch_start, end)
+        halted = fetcher.suspend_d(member.symbol, fetch_start, end)
+        list_dates[member.symbol] = lifetime.list_date
+        delist_dates[member.symbol] = lifetime.delist_date
+        if st_result.calendar_ok:
+            if st_result.frame.is_empty() or "ts_code" not in st_result.frame.columns:
+                member_st = st_result.frame
+            else:
+                member_st = st_result.frame.filter(pl.col("ts_code") == member.symbol)
+            intervals, st_known = risk_intervals_from_stock_st(
+                member_st,
+                query_ok=True,
+                coverage_complete=st_result.transport_complete,
+                study_start=start,
+                study_end=end,
+                successful_days=st_result.content_ok_days(),
+                open_days=set(st_result.open_days),
+            )
+        else:
+            member_st = st_result.frame
+            intervals, st_known = (), False
+        if member_st is not None and not member_st.is_empty() and "trade_date" in member_st.columns:
+            observed_st_dates[member.symbol] = [
+                day for day in (
+                    parse_tushare_date(value) for value in member_st["trade_date"].to_list()
+                )
+                if day is not None
+            ]
+        else:
+            observed_st_dates[member.symbol] = []
         lifetime = attach_st_intervals(lifetime, intervals, known=st_known)
         lifetimes.append(lifetime)
 
@@ -262,6 +300,8 @@ def audit_stage(
                     last_change[member.symbol] = max(known)
             factor_frames.append(events)
 
+        if daily is None:
+            daily = pl.DataFrame()
         raw = daily_to_raw_ohlcv(daily)
         if not raw.is_empty():
             ohlcv_frames.append(raw)
@@ -289,11 +329,12 @@ def audit_stage(
             lifetime=lifetime,
             expected=expected,
             daily=daily,
-            st_rows=st_rows,
-            st_query_ok=st_ok,
-            st_coverage_complete=st_ok,
+            st_rows=member_st,
+            st_query_ok=st_result.calendar_ok,
+            st_coverage_complete=st_result.transport_complete,
             study_end=end,
             adj_by_date=adj_by_date,
+            st_complete_days=st_result.content_ok_days() if st_result.calendar_ok else None,
         )
         snapshots.extend(snaps)
 
@@ -332,6 +373,7 @@ def audit_stage(
         listing=listing,
         categories=categories,
         primaries=primaries,
+        empty_anomaly_days=set(st_result.suspicious_zero_days),
     )
     expected_keys = [(snap.symbol, snap.trade_date) for snap in snapshots]
     suspend = suspension_stats(
@@ -383,12 +425,49 @@ def audit_stage(
     payload["sample_with_expected_days"] = composition.sample_with_expected_days
     payload["sample_zero_expected_days"] = composition.sample_zero_expected_days
     payload["verdicts_checked"] = len(verdicts)
+    payload["stock_st"] = st_result.to_dict()
+    payload["st_empty_day_anomaly"] = empty_anomaly_impact(
+        snapshots,
+        verdicts,
+        present_dates=present,
+        anomaly_days=set(st_result.suspicious_zero_days),
+    )
+    unknown_records = attribute_unknown_verdicts(
+        snapshots,
+        verdicts,
+        boards=boards,
+        listing=listing,
+        observed_st_dates=observed_st_dates,
+        successful_days=set(st_result.successful_days),
+        failed_days=set(st_result.failed_days),
+        cap_hit_days=set(st_result.cap_hit_days),
+        suspicious_zero_days=set(st_result.suspicious_zero_days),
+        day_row_counts=dict(st_result.day_row_counts),
+        present_dates=present,
+        suspend_dates=suspend_keys,
+    )
+    payload["unknown_st_attribution"] = summarize_unknown_records(unknown_records)
+    payload["missing_ohlc_attribution"] = attribute_missing_ohlc(
+        expected_keys,
+        present_dates=present,
+        suspend_dates=suspend_keys,
+        list_dates=list_dates,
+        delist_dates=delist_dates,
+        daily_cache_missing_symbols=daily_cache_missing_symbols,
+    )
+    payload["research_boundary"] = research_boundary(window_start=start, window_end=end)
+    payload["cache_reuse"] = {
+        "archive_fetch_start": fetch_start.isoformat(),
+        "research_start": start.isoformat(),
+        "stock_st_days_from_cache": st_result.days_from_cache,
+        "stock_st_days_live": st_result.days_live,
+    }
     if fetcher.last_suspend_range is not None:
         payload["suspend_d"] = fetcher.last_suspend_range.to_dict()
         if not fetcher.last_suspend_range.complete:
             payload["gaps"] = [*list(payload.get("gaps") or []), "SUSPEND_D_INCOMPLETE"]
-    cache.write_audit(f"stage_{stage}", payload)
-    cache.write_audit(f"sample_{stage}", composition.to_dict())
+    cache.write_audit(stage_audit_stem(stage, start), payload)
+    cache.write_audit(sample_audit_stem(stage, start), composition.to_dict())
     return payload
 
 
@@ -425,7 +504,9 @@ def main(argv: list[str] | None = None) -> int:
         cache.write_audit("summary", reports)
     else:
         payload = audit_stage(args.stage, client=client, cache=cache)
-        cache.write_audit("summary", {args.stage: payload})
+        start_raw = payload.get("start")
+        start = date.fromisoformat(str(start_raw)[:10]) if start_raw else None
+        cache.write_audit(summary_audit_stem(args.stage, start), {args.stage: payload})
     return 0
 
 

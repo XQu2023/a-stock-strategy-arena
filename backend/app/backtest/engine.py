@@ -80,6 +80,8 @@ class MatcherConfig:
     fill_policy: Literal["conservative", "permissive"] = "conservative"
     asset_type: Literal["stock", "etf"] = "stock"
     tradability_universe: object | None = None
+    limit_lookup: Callable[[str, date], tuple[float | None, float | None, str]] | None = None
+    eligible_lookup: Callable[[str, date], bool] | None = None
 
     def __post_init__(self) -> None:
         # 解析最终口径: 优先 entry_fill/exit_fill, 否则回退到 matching (向后兼容)。
@@ -171,14 +173,23 @@ def _matrix_tradability(
             and abs(float(fill) - float(bar.open)) <= 1e-6
         ):
             fill_price = raw_open
+    symbol = matrix.symbols[asset_id]
+    day = _label_date(matrix.timestamp_labels[time_id])
+    limit_up = limit_down = None
+    limit_source = "unknown"
+    if config.limit_lookup is not None:
+        limit_up, limit_down, limit_source = config.limit_lookup(symbol, day)
+    eligible = None if config.eligible_lookup is None else config.eligible_lookup(symbol, day)
     ctx = TradabilityContext(
         bar=bar,
         asset_type=config.asset_type,
         fill_price=fill_price,
         held_since=held_since,
+        limit_up=limit_up,
+        limit_down=limit_down,
+        limit_source=limit_source,
+        eligible=eligible,
     )
-    symbol = matrix.symbols[asset_id]
-    day = _label_date(matrix.timestamp_labels[time_id])
     decision = (
         engine.can_buy(symbol, day, ctx)
         if side == "buy"

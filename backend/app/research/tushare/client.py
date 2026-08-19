@@ -15,6 +15,7 @@ DEFAULT_TIMEOUT = 60.0
 MAX_ATTEMPTS = 5
 RATE_LIMIT_SLEEP = 0.35
 _TOKEN_KEYS = frozenset({"token", "TUSHARE_TOKEN"})
+RETRYABLE_HTTP_STATUS = frozenset({429, 500, 502, 503, 504})
 
 
 class TushareRequestError(RuntimeError):
@@ -43,14 +44,27 @@ def sanitize(payload: Mapping[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _redact(text: str, token: str | None = None) -> str:
+    if token:
+        return text.replace(str(token), "<redacted>")
+    return text
+
+
 def format_tushare_error(code: int, msg: object, token: str | None = None) -> str:
     """Keep Tushare code + original msg. Never include the token."""
-    text = str(msg or "").strip()
-    if token:
-        text = text.replace(str(token), "<redacted>")
+    text = _redact(str(msg or "").strip(), token)
     if text:
         return f"tushare_code_{code}: {text}"
     return f"tushare_code_{code}"
+
+
+def format_http_error(exc: httpx.HTTPStatusError, token: str | None = None) -> str:
+    """Keep HTTP status + exception type. Never include the token."""
+    status = int(exc.response.status_code) if exc.response is not None else 0
+    detail = _redact(str(exc).strip(), token)
+    if detail:
+        return f"http_{status}: HTTPStatusError {detail}"
+    return f"http_{status}: HTTPStatusError"
 
 
 def _retry_sleep(attempt: int, retryable_hint: bool) -> float:
@@ -68,6 +82,8 @@ class ApiCallRecord:
     error: str | None = None
     retryable: bool = False
     elapsed_ms: int = 0
+    http_status: int | None = None
+    error_type: str | None = None
 
 
 Transport = Callable[[dict[str, Any]], dict[str, Any]]
@@ -105,15 +121,32 @@ class TushareClient:
             payload["token"] = self._token
         started = time.perf_counter()
         last_error = "unknown"
+        last_error_type: str | None = None
+        last_http_status: int | None = None
         retryable = False
+        used_attempts = 0
         for attempt in range(self.max_attempts):
+            used_attempts = attempt + 1
             self._respect_rate_limit()
             try:
                 body = self._post(payload)
             except (httpx.TimeoutException, httpx.ConnectError, httpx.TransportError) as exc:
-                last_error = type(exc).__name__
+                last_error_type = type(exc).__name__
+                last_error = last_error_type
+                last_http_status = None
                 retryable = True
-                if attempt + 1 >= self.max_attempts:
+                if used_attempts >= self.max_attempts:
+                    break
+                if self.min_interval > 0:
+                    time.sleep(_retry_sleep(attempt, True))
+                continue
+            except httpx.HTTPStatusError as exc:
+                status = int(exc.response.status_code) if exc.response is not None else 0
+                last_http_status = status
+                last_error_type = type(exc).__name__
+                last_error = format_http_error(exc, self._token)
+                retryable = status in RETRYABLE_HTTP_STATUS
+                if not retryable or used_attempts >= self.max_attempts:
                     break
                 if self.min_interval > 0:
                     time.sleep(_retry_sleep(attempt, True))
@@ -126,14 +159,19 @@ class TushareClient:
                     api_name=api_name,
                     params=safe_params,
                     ok=True,
-                    attempts=attempt + 1,
+                    attempts=used_attempts,
                     row_count=frame.height,
+                    retryable=used_attempts > 1,
                     elapsed_ms=int((time.perf_counter() - started) * 1000),
+                    http_status=last_http_status,
+                    error_type=last_error_type,
                 ))
                 return frame
             last_error = format_tushare_error(code, msg, self._token)
+            last_error_type = "TushareApplicationError"
+            last_http_status = None
             retryable = code in {40203, -2002} or "limit" in msg.lower()
-            if not retryable or attempt + 1 >= self.max_attempts:
+            if not retryable or used_attempts >= self.max_attempts:
                 break
             if self.min_interval > 0:
                 time.sleep(_retry_sleep(attempt, True))
@@ -141,14 +179,16 @@ class TushareClient:
             api_name=api_name,
             params=safe_params,
             ok=False,
-            attempts=self.max_attempts,
+            attempts=used_attempts or self.max_attempts,
             error=last_error,
             retryable=retryable,
             elapsed_ms=int((time.perf_counter() - started) * 1000),
+            http_status=last_http_status,
+            error_type=last_error_type,
         )
         self.records.append(record)
         raise TushareRequestError(
-            f"{api_name} failed after {self.max_attempts} attempts: {last_error}"
+            f"{api_name} failed after {record.attempts} attempts: {last_error}"
         )
 
     def query_paginated(
@@ -188,6 +228,7 @@ class TushareClient:
             "failures": len(failed),
             "timeouts": timeouts,
             "retryable_failures": sum(1 for item in failed if item.retryable),
+            "retries": sum(1 for item in self.records if item.attempts > 1),
         }
 
     def _post(self, payload: dict[str, Any]) -> dict[str, Any]:

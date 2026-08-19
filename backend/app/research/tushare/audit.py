@@ -8,9 +8,11 @@ from typing import Any
 
 import polars as pl
 
+from app.price_limits import limit_depends_on_risk_warning
 from app.research.gate import DataReadinessGate, SymbolDaySnapshot, SymbolDayVerdict
 from app.research.pit import DataView
 from app.research.tradability import MarketBar, TradabilityContext, TradabilityEngine
+from app.research.tushare.empty_days import ST_EMPTY_DAY_ANOMALY
 from app.research.tushare.limits import classify_limit_row, summarize_limit_classifications
 from app.research.tushare.mapping import parse_tushare_date
 from app.research.universe import HistoricalUniverse
@@ -180,11 +182,13 @@ def evaluate_snapshots(
     categories: dict[str, tuple[str, ...]],
     primaries: dict[str, str] | None = None,
     gate: DataReadinessGate | None = None,
+    empty_anomaly_days: set[date] | None = None,
 ) -> tuple[list[SymbolDayVerdict], CoverageTables]:
     gate = gate or DataReadinessGate()
     verdicts = [gate.evaluate(item) for item in snapshots]
     tables = CoverageTables()
     reason_counts: Counter[str] = Counter()
+    anomaly_days = empty_anomaly_days or set()
     buckets = {
         "by_year": defaultdict(lambda: Counter()),
         "by_board": defaultdict(lambda: Counter()),
@@ -207,6 +211,8 @@ def evaluate_snapshots(
             tables.untradable_symbol_days += 1
         for reason in verdict.reasons:
             reason_counts[reason] += 1
+        if snap.trade_date in anomaly_days:
+            reason_counts[ST_EMPTY_DAY_ANOMALY] += 1
         keys = {
             "by_year": str(snap.trade_date.year),
             "by_board": boards.get(snap.symbol, "unknown"),
@@ -230,6 +236,43 @@ def evaluate_snapshots(
         key: dict(val) for key, val in sorted(buckets["by_primary_category"].items())
     }
     return verdicts, tables
+
+
+def empty_anomaly_impact(
+    snapshots: list[SymbolDaySnapshot],
+    verdicts: list[SymbolDayVerdict],
+    *,
+    present_dates: set[tuple[str, date]],
+    anomaly_days: set[date],
+) -> dict[str, Any]:
+    """Exact Stage B impact of frozen/suspicious stock_st empty days. No estimates."""
+    stats = {
+        "dates": [day.isoformat() for day in sorted(anomaly_days)],
+        "expected_symbol_days": 0,
+        "present_symbol_days": 0,
+        "ineligible_symbol_days": 0,
+        "eligible_symbol_days": 0,
+        "st_dependent_regime_days": 0,
+        "unknown_status_days": 0,
+        "normal_status_days": 0,
+    }
+    for snap, verdict in zip(snapshots, verdicts, strict=True):
+        if snap.trade_date not in anomaly_days:
+            continue
+        stats["expected_symbol_days"] += 1
+        if (snap.symbol, snap.trade_date) in present_dates:
+            stats["present_symbol_days"] += 1
+        if verdict.eligible:
+            stats["eligible_symbol_days"] += 1
+        else:
+            stats["ineligible_symbol_days"] += 1
+        if limit_depends_on_risk_warning(snap.symbol, snap.trade_date):
+            stats["st_dependent_regime_days"] += 1
+        if snap.st_status == "unknown":
+            stats["unknown_status_days"] += 1
+        if snap.st_status == "normal":
+            stats["normal_status_days"] += 1
+    return stats
 
 
 def _tally(counter: Counter[str], present: bool, verdict: SymbolDayVerdict) -> None:

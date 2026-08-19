@@ -149,6 +149,7 @@ def build_snapshots(
     st_coverage_complete: bool,
     study_end: date,
     adj_by_date: dict[date, float],
+    st_complete_days: set[date] | None = None,
 ) -> list[SymbolDaySnapshot]:
     raw = daily_to_raw_ohlcv(daily) if not daily.is_empty() else daily_to_raw_ohlcv(pl.DataFrame())
     bars = {
@@ -165,12 +166,17 @@ def build_snapshots(
     for day in expected:
         bar = bars.get(day)
         pit_factor = _pit_factor(adj_by_date, day)
+        day_ok = (
+            day in st_complete_days
+            if st_complete_days is not None
+            else (st_query_ok and st_coverage_complete)
+        )
         st_status, st_known, _prov = resolve_st_status(
             trade_date=day,
-            query_ok=st_query_ok,
-            coverage_complete=st_coverage_complete,
+            query_ok=day_ok,
+            coverage_complete=day_ok,
             coverage_start=coverage_start,
-            coverage_end=study_end if st_query_ok and st_coverage_complete else None,
+            coverage_end=study_end if day_ok else None,
             row_kind=kinds.get(day),  # type: ignore[arg-type]
         )
         snapshots.append(SymbolDaySnapshot(

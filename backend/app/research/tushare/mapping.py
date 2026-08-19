@@ -11,9 +11,19 @@ import polars as pl
 from app.price_limits import numpy_limit_price, price_limit_pct
 from app.research.universe import RiskWarningInterval, RiskWarningKind
 
-# Tushare documents stock_st daily history as reliable from 2017-01-01.
-STOCK_ST_HISTORY_START = date(2017, 1, 1)
-STUDY_START = date(2016, 1, 1)
+# Formal Strategy Arena V1 supported research window (Stage B / Stage C).
+# This is a research-boundary decision, not a coverage shortcut.
+RESEARCH_START_DATE = date(2017, 1, 1)
+SUPPORTED_RESEARCH_WINDOW = "SUPPORTED_RESEARCH_WINDOW"
+
+# 2016 is retained in cache and raw files. Do not delete, fabricate, or fill NORMAL.
+UNSUPPORTED_LIMITED_HISTORICAL_ZONE_START = date(2016, 1, 1)
+UNSUPPORTED_LIMITED_HISTORICAL_ZONE = "UNSUPPORTED_LIMITED_HISTORICAL_ZONE"
+
+# Tushare documents stock_st daily history as reliable from the formal research start.
+STOCK_ST_HISTORY_START = RESEARCH_START_DATE
+# Stage B/C study window. Alias of RESEARCH_START_DATE; do not point this at 2016.
+STUDY_START = RESEARCH_START_DATE
 MIN_FACTOR_CHANGES = 2
 
 DAILY_NUMERIC_FIELDS = ("open", "high", "low", "close", "vol", "amount")
@@ -70,6 +80,56 @@ def st_kind_from_row(name: object, type_value: object = None) -> RiskWarningKind
     if extra and extra not in {"", "NONE", "NULL"}:
         return "risk_warning"
     return "ST"
+
+
+def archive_fetch_start(stage: str, window_start: date) -> date:
+    """Reuse 2016-span cache files for B/C. The research denominator stays window_start."""
+    if stage in {"B", "C"}:
+        return UNSUPPORTED_LIMITED_HISTORICAL_ZONE_START
+    return window_start
+
+
+def research_boundary(*, window_start: date, window_end: date) -> dict[str, object]:
+    """Describe the formal window. 2016 remains an unsupported zone, not a deleted year."""
+    supported = window_start >= RESEARCH_START_DATE
+    zone_end = RESEARCH_START_DATE - timedelta(days=1)
+    return {
+        "formal_research_start": RESEARCH_START_DATE.isoformat(),
+        "window_start": window_start.isoformat(),
+        "window_end": window_end.isoformat(),
+        "supported_research_window": (
+            SUPPORTED_RESEARCH_WINDOW if supported else UNSUPPORTED_LIMITED_HISTORICAL_ZONE
+        ),
+        "unsupported_limited_historical_zone": UNSUPPORTED_LIMITED_HISTORICAL_ZONE,
+        "unsupported_limited_historical_zone_start": (
+            UNSUPPORTED_LIMITED_HISTORICAL_ZONE_START.isoformat()
+        ),
+        "unsupported_limited_historical_zone_end": zone_end.isoformat(),
+        "year_2016_is_unsupported_limited_historical_zone": True,
+        "year_2016_not_deleted": True,
+        "year_2016_not_filled_normal": True,
+    }
+
+
+def stage_audit_stem(stage: str, start: date) -> str:
+    """Versioned B/C audit names so legacy stage_B.json is never overwritten."""
+    if stage in {"B", "C"}:
+        return f"stage_{stage}_{start.year}_boundary"
+    return f"stage_{stage}"
+
+
+def sample_audit_stem(stage: str, start: date) -> str:
+    if stage in {"B", "C"}:
+        return f"sample_{stage}_{start.year}_boundary"
+    return f"sample_{stage}"
+
+
+def summary_audit_stem(stage: str, start: date | None = None) -> str:
+    if stage in {"B", "C"} and start is not None:
+        return f"summary_{stage}_{start.year}_boundary"
+    if stage == "all":
+        return "summary"
+    return f"summary_{stage}"
 
 
 def st_coverage_start(observed_dates: list[date] | None = None) -> date:
@@ -159,6 +219,22 @@ def typed_adj_factor_frame(frame: pl.DataFrame) -> pl.DataFrame:
     return cast_numeric_columns(frame, ADJ_NUMERIC_FIELDS)
 
 
+def _day_kind(
+    cursor: date,
+    *,
+    kind_by_day: dict[date, RiskWarningKind],
+    successful_days: set[date] | None,
+    open_days: set[date] | None,
+) -> RiskWarningKind:
+    if successful_days is None:
+        return kind_by_day.get(cursor, "normal")
+    if open_days is not None and cursor not in open_days:
+        return kind_by_day.get(cursor, "normal")
+    if cursor in successful_days:
+        return kind_by_day.get(cursor, "normal")
+    return "unknown"
+
+
 def risk_intervals_from_stock_st(
     rows: pl.DataFrame,
     *,
@@ -167,8 +243,10 @@ def risk_intervals_from_stock_st(
     study_start: date,
     study_end: date,
     observed_dates: list[date] | None = None,
+    successful_days: set[date] | None = None,
+    open_days: set[date] | None = None,
 ) -> tuple[tuple[RiskWarningInterval, ...], bool]:
-    if not query_ok or not coverage_complete:
+    if successful_days is None and (not query_ok or not coverage_complete):
         return (), False
     coverage_start = st_coverage_start(observed_dates)
     intervals: list[RiskWarningInterval] = []
@@ -186,9 +264,19 @@ def risk_intervals_from_stock_st(
     cursor = max(study_start, coverage_start)
     end = study_end + timedelta(days=1)
     while cursor < end:
-        kind: RiskWarningKind = kind_by_day.get(cursor, "normal")
+        kind = _day_kind(
+            cursor,
+            kind_by_day=kind_by_day,
+            successful_days=successful_days,
+            open_days=open_days,
+        )
         run_end = cursor + timedelta(days=1)
-        while run_end < end and kind_by_day.get(run_end, "normal") == kind:
+        while run_end < end and _day_kind(
+            run_end,
+            kind_by_day=kind_by_day,
+            successful_days=successful_days,
+            open_days=open_days,
+        ) == kind:
             run_end += timedelta(days=1)
         intervals.append(RiskWarningInterval(kind, cursor, run_end, source="historical"))
         cursor = run_end

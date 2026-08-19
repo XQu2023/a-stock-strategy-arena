@@ -1,0 +1,12 @@
+{
+  "api_name": "suspend_d",
+  "fields": ["ts_code", "trade_date", "suspend_timing", "suspend_type"],
+  "note": "Sanitized Tushare-shaped payload. Full-day halt rows have null suspend_timing; intraday halt uses a clock window. No token.",
+  "items": [
+    ["000001.SZ", "20160104", null, "S"],
+    ["000002.SZ", "20160104", null, "S"],
+    ["300001.SZ", "20160301", "13:00-15:00", "S"],
+    ["600000.SH", "20160301", "09:30-11:30", "S"],
+    ["000001.SZ", "20160302", null, "R"]
+  ]
+}

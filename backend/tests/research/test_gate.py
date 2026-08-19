@@ -133,6 +133,18 @@ def test_unknown_st_on_chinext_is_eligible():
     assert UNKNOWN_ST_STATUS not in verdict.reasons
 
 
+def test_unknown_st_on_chinext_pre_reform_is_ineligible():
+    gate = DataReadinessGate()
+    verdict = gate.evaluate(_snap(
+        symbol="300001.SZ",
+        st_known=False,
+        st_status="unknown",
+        trade_date=date(2019, 3, 1),
+    ))
+    assert verdict.eligibility == "ineligible"
+    assert UNKNOWN_ST_STATUS in verdict.reasons
+
+
 def test_etf_without_st_metadata_is_not_rejected():
     gate = DataReadinessGate()
     verdict = gate.evaluate(_snap(

@@ -195,6 +195,8 @@ def run_independent_pit_validation(
     cache: ResearchCache,
     sample_path: Path | None = None,
     stage_b_path: Path | None = None,
+    audit_name: str = PIT_AUDIT_NAME,
+    summary_name: str | None = PIT_SUMMARY_NAME,
 ) -> dict[str, Any]:
     """Validate PIT on frozen Stage B data. Never writes stage_B_2017_boundary.json."""
     stage_b_path = stage_b_path or (cache.root / "audit" / f"{STAGE_B_AUDIT_NAME}.json")
@@ -257,6 +259,7 @@ def run_independent_pit_validation(
         "horizon": FROZEN_STAGE_B_END.isoformat(),
         "sample_path": str(sample_path),
         "stage_b_audit_path": str(stage_b_path),
+        "pit_audit_name": audit_name,
         "symbols_searched": symbols,
         "symbols_searched_count": len(symbols),
         "missing_adj_factor_symbols": missing_adj,
@@ -280,9 +283,10 @@ def run_independent_pit_validation(
         "stage_b_not_promoted_to_pass": True,
         **aggregated,
     }
-    written = cache.write_audit(PIT_AUDIT_NAME, payload)
-    summary = _validation_summary(stage_b, payload, written)
-    cache.write_audit(PIT_SUMMARY_NAME, summary)
+    written = cache.write_audit(audit_name, payload)
+    if summary_name:
+        summary = _validation_summary(stage_b, payload, written)
+        cache.write_audit(summary_name, summary)
     if stage_b_path.exists():
         after = json.loads(stage_b_path.read_text(encoding="utf-8"))
         if after.get("start") != "2017-01-01" or after.get("end") != "2026-08-18":

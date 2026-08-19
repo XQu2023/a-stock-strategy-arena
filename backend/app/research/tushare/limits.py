@@ -24,6 +24,22 @@ INFER_TOLERANCE = 0.015
 IPO_CALENDAR_WINDOW_DAYS = 14
 
 CanonicalSource = Literal["stk_limit", "rule_fallback", "unknown"]
+SentinelLimitKind = Literal[
+    "TUSHARE_99999_999_X_0_01",
+    "TUSHARE_99999_99_X_0",
+    "TUSHARE_100000_X_0_01",
+    "TUSHARE_999999_999_X_0_01",
+]
+LimitSemantic = Literal["ordinary", "unbounded", "unknown"]
+
+# Proven Tushare no-limit / special-treatment pairs only. Do not treat
+# arbitrary large/zero values as sentinel.
+_RECOGNIZED_SENTINEL_PAIRS: tuple[tuple[float, float, SentinelLimitKind], ...] = (
+    (99999.999, 0.01, "TUSHARE_99999_999_X_0_01"),
+    (99999.99, 0.0, "TUSHARE_99999_99_X_0"),
+    (100000.0, 0.01, "TUSHARE_100000_X_0_01"),
+    (999999.999, 0.01, "TUSHARE_999999_999_X_0_01"),
+)
 
 ZERO_PRE_CLOSE = "ZERO_PRE_CLOSE"
 MISSING_PRE_CLOSE = "MISSING_PRE_CLOSE"
@@ -44,7 +60,11 @@ MATCH = "MATCH"
 
 
 def parse_limit_price(value: object) -> float | None:
-    """Reject missing/zero/non-finite prices. Never coerce them to 0 for theory."""
+    """Reject missing/zero/non-finite prices. Never coerce them to 0 for theory.
+
+    Ordinary 0.0 remains invalid. Sentinel zeros are recognized only by
+    interpret_limit_pair at the up/down pair level.
+    """
     if value is None or value == "":
         return None
     try:
@@ -54,6 +74,100 @@ def parse_limit_price(value: object) -> float | None:
     if not np.isfinite(number) or number <= 0:
         return None
     return number
+
+
+def _raw_limit_number(value: object) -> float | None:
+    """Finite numeric including 0.0. Does not validate tradable prices."""
+    if value is None or value == "":
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(number):
+        return None
+    return number
+
+
+def _sentinel_up_match(value: float, target: float) -> bool:
+    return round(value, 3) == round(target, 3)
+
+
+def _sentinel_down_match(value: float, target: float) -> bool:
+    if target == 0.0:
+        return value == 0.0
+    return round(value, 2) == round(target, 2)
+
+
+def recognize_sentinel_kind(raw_up: object, raw_down: object) -> SentinelLimitKind | None:
+    """Return a proven sentinel kind only when BOTH sides match a known pair."""
+    up = _raw_limit_number(raw_up)
+    down = _raw_limit_number(raw_down)
+    if up is None or down is None:
+        return None
+    for target_up, target_down, kind in _RECOGNIZED_SENTINEL_PAIRS:
+        if _sentinel_up_match(up, target_up) and _sentinel_down_match(down, target_down):
+            return kind
+    return None
+
+
+@dataclass(frozen=True)
+class CanonicalLimitPair:
+    up: float | None
+    down: float | None
+    source: CanonicalSource
+    kind: SentinelLimitKind | Literal["ordinary"] | None
+    semantic: LimitSemantic
+    buy_upper_absent: bool
+    sell_lower_absent: bool
+    raw_up: float | None
+    raw_down: float | None
+
+    @property
+    def is_sentinel(self) -> bool:
+        return self.semantic == "unbounded" and self.kind not in {None, "ordinary"}
+
+
+def interpret_limit_pair(raw_up: object, raw_down: object) -> CanonicalLimitPair:
+    """Pair-level canonical interpretation. Sentinel beats per-field parse."""
+    raw_up_n = _raw_limit_number(raw_up)
+    raw_down_n = _raw_limit_number(raw_down)
+    kind = recognize_sentinel_kind(raw_up, raw_down)
+    if kind is not None:
+        return CanonicalLimitPair(
+            up=raw_up_n,
+            down=raw_down_n,
+            source="stk_limit",
+            kind=kind,
+            semantic="unbounded",
+            buy_upper_absent=True,
+            sell_lower_absent=True,
+            raw_up=raw_up_n,
+            raw_down=raw_down_n,
+        )
+    up = parse_limit_price(raw_up)
+    down = parse_limit_price(raw_down)
+    if up is not None and down is not None:
+        return CanonicalLimitPair(
+            up=up, down=down, source="stk_limit", kind="ordinary",
+            semantic="ordinary", buy_upper_absent=False, sell_lower_absent=False,
+            raw_up=raw_up_n, raw_down=raw_down_n,
+        )
+    return CanonicalLimitPair(
+        up=up, down=down, source="unknown", kind=None, semantic="unknown",
+        buy_upper_absent=False, sell_lower_absent=False,
+        raw_up=raw_up_n, raw_down=raw_down_n,
+    )
+
+
+def lookup_stk_limit_pair(
+    raw_up: object, raw_down: object,
+) -> tuple[float | None, float | None, str]:
+    """Architecture A lookup: ordinary pair or recognized sentinel; else unknown."""
+    pair = interpret_limit_pair(raw_up, raw_down)
+    if pair.source == "stk_limit":
+        return pair.up, pair.down, "stk_limit"
+    return None, None, "unknown"
 
 
 def infer_limit_pct(
@@ -195,7 +309,8 @@ def canonical_limit_source(
     st_known: bool,
     pre_close: float | None,
 ) -> CanonicalSource:
-    if actual_up is not None and actual_down is not None:
+    pair = interpret_limit_pair(actual_up, actual_down)
+    if pair.source == "stk_limit":
         return "stk_limit"
     regime = resolve_limit_regime(symbol, trade_date)
     st_ok = (not regime.st_depends) or st_known
@@ -213,9 +328,14 @@ def canonical_limit_prices(
     st_status: str,
     pre_close: float | None,
 ) -> tuple[float | None, float | None, CanonicalSource]:
-    """Historical execution prefers valid stk_limit; rules are fallback only."""
-    if actual_up is not None and actual_down is not None:
-        return actual_up, actual_down, "stk_limit"
+    """Historical execution prefers valid stk_limit; rules are fallback only.
+
+    Recognized sentinel pairs stay stk_limit actuals and are never compressed
+    to a percentage band. Ordinary 0.0 is still not a valid down price.
+    """
+    pair = interpret_limit_pair(actual_up, actual_down)
+    if pair.source == "stk_limit":
+        return pair.up, pair.down, "stk_limit"
     st_known = st_status not in {"unknown", ""}
     source = canonical_limit_source(
         actual_up=actual_up,

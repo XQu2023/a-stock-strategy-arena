@@ -348,6 +348,7 @@ def stratified_sample(
     trading_days: list[date] | None = None,
     not_applicable: dict[str, str] | None = None,
     poison_pref: set[str] | None = None,
+    must_keep: set[str] | None = None,
 ) -> SampleComposition:
     na = dict(not_applicable or {})
     if stage_end is not None:
@@ -376,6 +377,23 @@ def stratified_sample(
     selected_counts: dict[str, int] = defaultdict(int)
     shortfalls: dict[str, str] = {}
     rng_order = _stable_order(list(catalog), seed)
+    keep = must_keep or set()
+    for symbol in rng_order:
+        if symbol not in keep:
+            continue
+        if symbol not in catalog:
+            continue
+        if eligible is not None and symbol not in eligible:
+            continue
+        primary = next(
+            (
+                category for category in FILL_ORDER
+                if category not in na and symbol in buckets.get(category, set())
+            ),
+            "A_main_listed",
+        )
+        chosen[symbol] = primary
+        selected_counts[primary] += 1
 
     for category in FILL_ORDER:
         quota = quotas.get(category, 0)
@@ -396,11 +414,12 @@ def stratified_sample(
                 candidates,
                 key=lambda symbol: (0 if symbol in poison_pref else 1, rng_order.index(symbol)),
             )
-        take = candidates[:quota]
+        need = max(0, quota - int(selected_counts[category]))
+        take = candidates[:need]
         for symbol in take:
             chosen[symbol] = category
             selected_counts[category] += 1
-        if quota > 0 and len(take) < quota:
+        if quota > 0 and int(selected_counts[category]) < quota:
             shortfalls[category] = (
                 f"requested {quota}, available unused {len(candidates)}, "
                 f"catalog {available.get(category, 0)}"

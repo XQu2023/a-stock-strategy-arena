@@ -7,19 +7,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 import numpy as np
 
 from app.price_limits import limit_depends_on_risk_warning, price_limit_pct
-from app.research.tushare.limits import canonical_limit_prices
+from app.research.tushare.limits import canonical_limit_prices, interpret_limit_pair
 from app.research.universe import HistoricalUniverse, InstrumentRecord
 
 AssetType = Literal["stock", "etf"]
 FillPolicy = Literal["conservative", "permissive"]
 
-_PRICE_EPS = 1e-6
-_ONE_PRICE_MIN_SPREAD = 0.01
+# A-share quoted prices are 0.01 yuan (1 fen). Limit equality uses integer fen,
+# not a binary epsilon. Do not use this helper for ratios, returns, or volume.
+_FEN_QUANT = Decimal("0.01")
 
 
 def _valid_price(value: float | None) -> bool:
@@ -30,10 +32,6 @@ def _valid_price(value: float | None) -> bool:
     except (TypeError, ValueError):
         return False
     return number > 0 and np.isfinite(number)
-
-
-def _spread(open_: float, high: float, low: float, close: float) -> float:
-    return max(open_, high, low, close) - min(open_, high, low, close)
 
 
 def bar_is_halted(open_, high) -> bool | np.ndarray:
@@ -268,8 +266,12 @@ class TradabilityEngine:
                 False, "unknown_st_status", st_status=st_status, limit_source="unused",
             )
         previous = context.bar.limit_reference()
-        actual_up = context.limit_up if _valid_price(context.limit_up) else None
-        actual_down = context.limit_down if _valid_price(context.limit_down) else None
+        pair = interpret_limit_pair(context.limit_up, context.limit_down)
+        if pair.is_sentinel:
+            actual_up, actual_down = pair.up, pair.down
+        else:
+            actual_up = context.limit_up if _valid_price(context.limit_up) else None
+            actual_down = context.limit_down if _valid_price(context.limit_down) else None
         # Legacy production has no universe ST metadata. Keep derived fallback
         # with is_risk_warning=False (same as pre-Architecture A).
         price_st = st_status
@@ -279,17 +281,24 @@ class TradabilityEngine:
             and instrument is None
         ):
             price_st = "normal"
-        up_limit, down_limit, source = canonical_limit_prices(
-            actual_up=actual_up,
-            actual_down=actual_down,
-            symbol=symbol,
-            trade_date=trade_date,
-            st_status=price_st,
-            pre_close=previous,
+        if pair.is_sentinel:
+            up_limit, down_limit, source = pair.up, pair.down, pair.source
+        else:
+            up_limit, down_limit, source = canonical_limit_prices(
+                actual_up=actual_up,
+                actual_down=actual_down,
+                symbol=symbol,
+                trade_date=trade_date,
+                st_status=price_st,
+                pre_close=previous,
+            )
+        limits_ok = _valid_price(up_limit) and (
+            pair.is_sentinel or _valid_price(down_limit)
         )
-        if source == "unknown" or not _valid_price(up_limit) or not _valid_price(down_limit):
+        if source == "unknown" or not limits_ok:
             if (
-                (actual_up is None or actual_down is None)
+                not pair.is_sentinel
+                and (actual_up is None or actual_down is None)
                 and not _valid_price(previous)
             ):
                 return TradabilityDecision(
@@ -300,6 +309,29 @@ class TradabilityEngine:
                 False, "unknown_limit", st_status=st_status, limit_source=source,
             )
         up = side == "buy"
+        if pair.is_sentinel and (
+            (up and pair.buy_upper_absent) or ((not up) and pair.sell_lower_absent)
+        ):
+            fill = context.fill_price
+            if fill is None:
+                fill = context.bar.trade_close()
+            if not _valid_price(fill):
+                return TradabilityDecision(
+                    False,
+                    f"{prefix}_invalid_price",
+                    st_status=st_status,
+                    limit_source=source,
+                    limit_up=up_limit,
+                    limit_down=down_limit,
+                )
+            return TradabilityDecision(
+                True,
+                "tradable",
+                st_status=st_status,
+                limit_source=source,
+                limit_up=up_limit,
+                limit_down=down_limit,
+            )
         limit_price = float(up_limit if up else down_limit)
         limit_pct = None
         if source == "rule_fallback":
@@ -364,12 +396,48 @@ def _risk_warning_for_limits(
     return kind, False
 
 
-def _at_limit(price: float, limit_price: float, *, up: bool) -> bool:
-    if not np.isfinite(limit_price):
+def yuan_to_fen(value: object) -> int | None:
+    """Quoted RMB stock price → integer fen (0.01 yuan).
+
+    Conversion: binary float → Decimal.from_float → quantize 0.01 yuan with
+    ROUND_HALF_UP → integer fen. Not ``int(price * 100)``, which truncates
+    binary fractions (float32(94.09)*100 → 9408). Ordinary non-positive
+    prices are invalid. Sentinel pairs are interpreted elsewhere and must
+    not be treated as ordinary fen limits.
+    """
+    if value is None or value == "":
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(number) or number <= 0:
+        return None
+    quantized = Decimal.from_float(number).quantize(_FEN_QUANT, rounding=ROUND_HALF_UP)
+    return int(quantized * 100)
+
+
+def quoted_prices_equal(left: object, right: object) -> bool:
+    left_fen = yuan_to_fen(left)
+    right_fen = yuan_to_fen(right)
+    if left_fen is None or right_fen is None:
+        return left_fen is None and right_fen is None
+    return left_fen == right_fen
+
+
+def at_quoted_limit(price: object, limit_price: object, *, up: bool) -> bool:
+    """True when the quoted fill is at or beyond the quoted limit, in fen."""
+    price_fen = yuan_to_fen(price)
+    limit_fen = yuan_to_fen(limit_price)
+    if price_fen is None or limit_fen is None:
         return False
     if up:
-        return price + _PRICE_EPS >= limit_price
-    return price - _PRICE_EPS <= limit_price
+        return price_fen >= limit_fen
+    return price_fen <= limit_fen
+
+
+def _at_limit(price: float, limit_price: float, *, up: bool) -> bool:
+    return at_quoted_limit(price, limit_price, up=up)
 
 
 def _is_one_price_limit(bar: MarketBar, limit_price: float, *, up: bool) -> bool:
@@ -379,9 +447,9 @@ def _is_one_price_limit(bar: MarketBar, limit_price: float, *, up: bool) -> bool
     close = bar.trade_close()
     if not all(_valid_price(value) for value in (open_, high, low, close)):
         return False
-    ohlc = (float(open_), float(high), float(low), float(close))
-    spread = _spread(*ohlc)
-    tolerance = max(abs(ohlc[3]) * 1e-4, _ONE_PRICE_MIN_SPREAD)
-    if spread > tolerance:
+    fens = (
+        yuan_to_fen(open_), yuan_to_fen(high), yuan_to_fen(low), yuan_to_fen(close),
+    )
+    if any(item is None for item in fens) or len(set(fens)) != 1:
         return False
-    return _at_limit(ohlc[3], limit_price, up=up)
+    return at_quoted_limit(close, limit_price, up=up)

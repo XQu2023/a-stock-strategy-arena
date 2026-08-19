@@ -35,6 +35,8 @@ def cache_key(api_name: str, params: dict[str, Any] | None = None, fields: str =
 @dataclass
 class ResearchCache:
     root: Path
+    hits: int = 0
+    misses: int = 0
 
     @classmethod
     def default(cls) -> ResearchCache:
@@ -85,7 +87,9 @@ class ResearchCache:
         key = cache_key(api_name, params, fields)
         cached = self.load_raw(key)
         if cached is not None:
+            self.hits += 1
             return cached
+        self.misses += 1
         frame = query(api_name, params, fields)
         self.store_raw(key, frame, api_name=api_name, params=params, fields=fields)
         return frame

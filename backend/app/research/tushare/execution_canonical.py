@@ -22,6 +22,9 @@ from app.research.tradability import (
     MarketBar,
     TradabilityContext,
     TradabilityEngine,
+    _is_one_price_limit,
+    at_quoted_limit,
+    quoted_prices_equal,
 )
 from app.research.tushare.cache import ResearchCache
 from app.research.tushare.client import TushareClient
@@ -53,8 +56,6 @@ from app.research.universe import HistoricalUniverse, InstrumentLifetime
 EXECUTION_AUDIT_NAME = "execution_canonical_2017_boundary"
 AFTER_AUDIT_NAME = "execution_canonical_after_integration_2017_boundary"
 SENTINEL_UP = 10000.0
-_PRICE_EPS = 1e-6
-_ONE_PRICE_MIN_SPREAD = 0.01
 ComparisonClass = Literal[
     "MATCH",
     "PRICE_DIFFERENCE",
@@ -109,7 +110,10 @@ def execution_path_trace() -> dict[str, Any]:
         "tradability_engine_uses_price_limit_pct": "limit_pct = price_limit_pct(" in tradability_src,
         "tradability_engine_imports_canonical_limit_prices": "canonical_limit_prices" in tradability_src,
         "tradability_engine_imports_stk_limit": "stk_limit" not in tradability_src,
-        "canonical_prefers_stk_limit": 'return actual_up, actual_down, "stk_limit"' in limits_src,
+        "canonical_prefers_stk_limit": (
+            'return pair.up, pair.down, "stk_limit"' in limits_src
+            or 'if pair.source == "stk_limit"' in limits_src
+        ),
         "fallback_requires_known_regime_and_pre_close": (
             "st_ok and pre_close is not None and regime.key != UNKNOWN_RULE" in limits_src
         ),
@@ -130,30 +134,7 @@ def execution_path_trace() -> dict[str, Any]:
 def _price_equal(left: float | None, right: float | None) -> bool:
     if left is None or right is None:
         return left is None and right is None
-    return abs(round(left * 100.0) - round(right * 100.0)) <= 0
-
-
-def _at_limit(price: float, limit_price: float, *, up: bool) -> bool:
-    if not np.isfinite(limit_price):
-        return False
-    if up:
-        return price + _PRICE_EPS >= limit_price
-    return price - _PRICE_EPS <= limit_price
-
-
-def _one_price_limit(bar: MarketBar, limit_price: float, *, up: bool) -> bool:
-    open_ = bar.trade_open()
-    high = bar.trade_high()
-    low = bar.trade_low()
-    close = bar.trade_close()
-    if not all(value is not None and value > 0 for value in (open_, high, low, close)):
-        return False
-    ohlc = (float(open_), float(high), float(low), float(close))
-    spread = max(ohlc) - min(ohlc)
-    tolerance = max(abs(ohlc[3]) * 1e-4, _ONE_PRICE_MIN_SPREAD)
-    if spread > tolerance:
-        return False
-    return _at_limit(ohlc[3], limit_price, up=up)
+    return quoted_prices_equal(left, right)
 
 
 def canonical_side_allowed(
@@ -174,8 +155,8 @@ def canonical_side_allowed(
     if price is None or not np.isfinite(price) or price <= 0:
         return False, f"{prefix}_invalid_price"
     up = side == "buy"
-    at_limit = _at_limit(float(price), float(limit_price), up=up)
-    one_word = _one_price_limit(bar, float(limit_price), up=up)
+    at_limit = at_quoted_limit(float(price), float(limit_price), up=up)
+    one_word = _is_one_price_limit(bar, float(limit_price), up=up)
     if one_word or at_limit:
         return False, f"{prefix}_limit_up" if up else f"{prefix}_limit_down"
     return True, "tradable"

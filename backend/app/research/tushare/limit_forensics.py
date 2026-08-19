@@ -243,7 +243,8 @@ def canonical_hierarchy_proof() -> dict[str, Any]:
         encoding="utf-8",
     )
     prefers_stk_limit = (
-        'return actual_up, actual_down, "stk_limit"' in limits_src
+        'return pair.up, pair.down, "stk_limit"' in limits_src
+        or 'if pair.source == "stk_limit"' in limits_src
     )
     tradability_uses_canonical = "canonical_limit_prices(" in tradability_src
     tradability_uses_rule_as_primary = (

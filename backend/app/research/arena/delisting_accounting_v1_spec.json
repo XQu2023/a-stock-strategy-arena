@@ -1,0 +1,58 @@
+{
+  "semantic_id": "DELISTING_ACCOUNTING_V1",
+  "phase": "3.8",
+  "not_trading_arena_v3": true,
+  "parameter_search": "forbidden",
+  "nav_optimization": "forbidden",
+  "strategy_mutation": "forbidden",
+  "s1_replay_this_phase": "forbidden",
+  "s9_replay_this_phase": "forbidden",
+  "required_head": "dfd9b00482623bb12a9d1e77fb398cab764fd1ad",
+  "phase_3_7_spec_sha256": "c05ece3d62180b65a5063c25904c2fbed0d779e52508f486688d11afb775ca50",
+  "sizing_equity": "TRADABLE_NAV",
+  "sizing_equity_definition": "cash + marked value of exchange-priceable holdings (ACTIVE_TRADABLE, TEMPORARILY_UNTRADABLE, DELISTING_PROCESS_TRADABLE)",
+  "sizing_excludes_post_delist_marks": true,
+  "sizing_does_not_release_residual_into_cash": true,
+  "tradable_exposure_excludes_post_delist": true,
+  "post_delist_cash_value": 0,
+  "post_delist_tradable_value": 0,
+  "post_delist_liquidatable_value": "UNKNOWN",
+  "post_delist_recovery_value": "RECOVERY_VALUE_UNKNOWN",
+  "last_mark_reference_retained": true,
+  "realized_pnl_on_delist_transition": false,
+  "fictitious_sell_on_delist": false,
+  "legacy_equity_curve_value": "REFERENCE_NAV",
+  "legacy_nav_note": "equity_curve.value remains cash + all last marks for identity compatibility and is REFERENCE ONLY, not liquidatable NAV",
+  "lifecycle_states": [
+    "ACTIVE_TRADABLE",
+    "TEMPORARILY_UNTRADABLE",
+    "DELISTING_PROCESS_TRADABLE",
+    "FINAL_EXCHANGE_EXIT",
+    "POST_DELIST_UNPRICED_ASSET",
+    "UNKNOWN_DATA_STATE"
+  ],
+  "final_exchange_exit_reason": "FINAL_EXCHANGE_EXIT_UNPRICED",
+  "evidence_hierarchy_final_exchange_exit": [
+    "simulation clock >= confirmed historical delist event",
+    "AND no valid daily bar on that clock date",
+    "stk_limit row alone never proves tradeability",
+    "delist + valid daily bar => UNKNOWN_DATA_STATE, not ACTIVE"
+  ],
+  "pit": {
+    "future_delist_invisible_before_event": true,
+    "delist_date_is_event_timing_only": true,
+    "forbidden_in_selection_and_gates": true
+  },
+  "mdd_reporting": {
+    "single_economic_mdd": "not claimed",
+    "tradable_nav_mdd": "cash + exchange-priceable holdings",
+    "reference_last_mark_mdd": "tradable_nav + last-exchange residual marks",
+    "unpriced_residual_reference": "reported separately",
+    "zero_value_stress": "not primary and not this phase"
+  },
+  "target_zombies": 18,
+  "known_conflicts": [
+    "stk_limit_without_daily",
+    "daily_bar_during_full_suspension"
+  ]
+}

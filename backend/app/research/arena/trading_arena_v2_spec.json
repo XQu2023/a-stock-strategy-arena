@@ -1,0 +1,340 @@
+{
+  "arena_id": "trading_arena_v2",
+  "round": 1,
+  "kind": "capacity_cluster_diversification",
+  "parameter_search": "forbidden",
+  "regime_filter": "forbidden",
+  "automated_execution": "forbidden",
+  "selection_mutation": "forbidden",
+  "threshold_optimization_against_nav_mdd": "forbidden",
+  "post_result_threshold_change": "forbidden",
+  "any_later_parameter_change": "becomes_v3",
+  "required_head": "dfd9b00482623bb12a9d1e77fb398cab764fd1ad",
+  "phase_3_2": "CLOSED",
+  "research_window": {
+    "start": "2017-01-01",
+    "end": "2026-08-18"
+  },
+  "universe": {
+    "kind": "dynamic_historical_a_share",
+    "unique_symbols": 5886,
+    "sha256": "82195429eb7a73c993e9bf4a2f204aac30cc8d6613f7f86880bc8c1df95732b7",
+    "survivorship_filter": "forbidden",
+    "later_delisted_retained": true
+  },
+  "selection_arena_v1_spec": "backend/app/research/arena/selection_arena_v1_spec.json",
+  "selection_arena_v1_sha256": "96ee738e43886dd79199b15bc6c966022f8ce53b615726d5115d15cfb77c1cb2",
+  "trading_arena_v1_spec": "backend/app/research/arena/trading_arena_v1_spec.json",
+  "trading_arena_v1_sha256": "209ae5a9194ff992694eecd57766509ed269baa8cde006b17bbc993985d4e8e1",
+  "frozen_signals": {
+    "S9": 28140,
+    "S1": 990977
+  },
+  "selectors": ["S9", "S1"],
+  "excluded_selectors": ["S0", "S2", "S3", "S4", "S5", "S6", "S7", "S8"],
+  "do_not_change": [
+    "S9 selection",
+    "S1 selection",
+    "Gate",
+    "TradabilityEngine",
+    "limits",
+    "PIT semantics",
+    "dynamic universe",
+    "research boundary",
+    "historical cache"
+  ],
+  "capital": {
+    "initial_cny": 100000.0,
+    "side": "long_only",
+    "leverage": false,
+    "short_selling": false,
+    "cash_allowed": true,
+    "lot_size_shares": 100,
+    "max_exposure": 1.0,
+    "no_tier_upgrade_from_leftover_cash": true
+  },
+  "risk": {
+    "max_drawdown_hard_limit": 0.3,
+    "primary_rank_among_qualified": "final_nav",
+    "disqualify_if_mdd_above_limit": true,
+    "no_resize_to_rescue": true
+  },
+  "position_sizes": {
+    "v1_20pct_falsified": true,
+    "allowed": ["P5", "P10"],
+    "forbidden_sizes_pct": [1, 2, 3, 4, 6, 7, 8, 9, 12, 15, 20, 30, 50],
+    "P5": {"id": "P5", "tier": 0.05, "max_simultaneous_positions": 20},
+    "P10": {"id": "P10", "tier": 0.10, "max_simultaneous_positions": 10},
+    "never_exceed_100pct_exposure": true
+  },
+  "costs": {
+    "framework": "MatcherConfig defaults via TradabilityEngine portfolio",
+    "unchanged_from_v1": true,
+    "commission_pct": null,
+    "fees_pct": 0.0002,
+    "stamp_tax_pct": null,
+    "slippage_bps": 5.0,
+    "lot_size_shares": 100,
+    "transfer_fee": "not_modeled",
+    "cost_model_partial": true,
+    "cost_model_flag": "COST_MODEL_PARTIAL",
+    "cost_model_partial_reason": "Keep V1 cost model for comparability. Production MatcherConfig leaves stamp_tax_pct unset so sell-side stamp duty is 0. V2 does not invent a historical A-share fee/tax schedule.",
+    "notes": [
+      "Buy leg: fees_pct 2bps commission + 5bps slippage.",
+      "Sell leg: fees_pct 2bps commission + 5bps slippage + stamp 0.",
+      "Fill prices are unadjusted raw OHLC. Indicators/MAs use PIT adj close."
+    ]
+  },
+  "execution": {
+    "entry_fill": "open_t+1",
+    "exit_fill": "open_t+1",
+    "stop_take_fill": "intrabar_conservative",
+    "fill_policy": "conservative",
+    "t_plus_one": true,
+    "tradability": "TradabilityEngine unchanged",
+    "gate": "unchanged",
+    "no_d2_chase": true,
+    "missed_frozen_entry_is_missed": true,
+    "blocked_exit": "hold_until_next_tradable_session",
+    "blocked_exit_report": "blocked_exit_days",
+    "intraday_vwap": "not_available"
+  },
+  "ambiguity_policy": {
+    "same_bar_stop_and_take": "assume_stop_first",
+    "report_same_bar_ambiguity_count": true
+  },
+  "s9": {
+    "name": "PANIC_REVERSAL",
+    "selection": "exact Selection Arena V1 S9 mask",
+    "entry": "E1",
+    "entry_rule": "D close signal confirmed, fill D+1 OPEN, no D+2 rescue",
+    "primary_exit": "X7",
+    "control_exit": "X3",
+    "exits": {
+      "X7": {"id": "X7", "take_profit_pct": 0.20, "stop_loss_pct": 0.08, "max_hold_days": 20},
+      "X3": {"id": "X3", "max_hold_days": 20}
+    },
+    "conflict_rank": "ret20_asc_then_ret5_asc_then_recovery_bar_desc_then_rank_circ_asc_then_symbol",
+    "recovery_bar": "adj_close/adj_open-1",
+    "cluster_definition": "all S9 signals on the same trading day D are one market panic cluster",
+    "cluster_diagnostics": [
+      "n_signals_on_D",
+      "n_signals_previous_3_sessions_excluding_D",
+      "n_signals_previous_5_sessions_excluding_D"
+    ],
+    "cluster_diagnostics_are_not_filters": true,
+    "repeat_symbol": {
+      "already_held_cannot_duplicate": true,
+      "no_arbitrary_cooldown": true,
+      "reentry_only_via_new_frozen_s9_signal": true,
+      "track": ["repeat_signal_ignored_while_held", "reentry_after_exit", "same_symbol_pnl_concentration"]
+    },
+    "throttle_semantics": "fill_cap_walk_priority",
+    "throttle_semantics_meaning": "After excluding ALREADY_HELD, walk frozen S9 intensity rank. A successful D+1 fill consumes one throttle slot. Tradability/cash/lot rejects do not consume throttle. Once throttle fills are reached, remaining same-day signals are THROTTLE and are not attempted. No D+2 replacement.",
+    "no_other_throttle_counts": true
+  },
+  "s1": {
+    "name": "SMALL_CAP",
+    "selection": "exact Selection Arena V1 S1 mask",
+    "entry": "E1",
+    "entry_rule": "D close signal confirmed, fill D+1 OPEN, no D+2 rescue",
+    "exit": "X1",
+    "exits": {
+      "X1": {"id": "X1", "max_hold_days": 5, "stop": false, "take_profit": false, "ma_exit": false}
+    },
+    "already_held_cannot_duplicate": true,
+    "no_arbitrary_cooldown": true,
+    "buckets": {
+      "count": 5,
+      "universe": "exact contemporaneous frozen S1 names on D",
+      "sort": "PIT circ_mv ascending then symbol",
+      "split": "five contiguous equal-count groups; remainder extra names assigned to B1 then B2 then B3 then B4",
+      "B1": "smallest",
+      "B5": "largest_within_S1",
+      "do_not_exclude_B1": true,
+      "information": "circ_mv and membership on D only; D+1 values must not change D buckets"
+    },
+    "round_robin": {
+      "each_signal_date_starts_at_B1": true,
+      "cycle": ["B1", "B2", "B3", "B4", "B5"],
+      "skip_empty_bucket": true,
+      "within_bucket_order": "circ_mv_asc_then_symbol"
+    },
+    "hash_ordering": {
+      "seed": 20170103,
+      "formula": "sha256(seed|ISO_DATE|ts_code) ascending then symbol",
+      "deterministic_not_performance_selected": true
+    }
+  },
+  "portfolio_structures": {
+    "S9-A": {
+      "selector": "S9",
+      "eligible": "all_frozen_S9_signals",
+      "priority": "s9_intensity",
+      "position": "P5",
+      "throttle_new_per_signal_date": null,
+      "exits": ["X7", "X3"],
+      "purpose": "isolate position-size effect vs V1 20%"
+    },
+    "S9-B": {
+      "selector": "S9",
+      "priority": "s9_intensity",
+      "position": "P5",
+      "throttle_new_per_signal_date": 1,
+      "exits": ["X7", "X3"],
+      "purpose": "test whether same-day cluster is one common event"
+    },
+    "S9-C": {
+      "selector": "S9",
+      "priority": "s9_intensity",
+      "position": "P5",
+      "throttle_new_per_signal_date": 3,
+      "exits": ["X7", "X3"],
+      "purpose": "one-per-day vs modest diversification"
+    },
+    "S9-D": {
+      "selector": "S9",
+      "priority": "s9_intensity",
+      "position": "P10",
+      "throttle_new_per_signal_date": 1,
+      "exits": ["X7", "X3"],
+      "purpose": "concentration cost vs S9-B"
+    },
+    "S9-E": {
+      "selector": "S9",
+      "priority": "s9_intensity",
+      "position": "P10",
+      "throttle_new_per_signal_date": 3,
+      "exits": ["X7", "X3"],
+      "purpose": "concentration cost vs S9-C"
+    },
+    "S1-A": {
+      "selector": "S1",
+      "priority": "smallest_first",
+      "position": "P5",
+      "throttle_new_per_signal_date": null,
+      "exits": ["X1"],
+      "purpose": "V1 priority with 5% dilution"
+    },
+    "S1-B": {
+      "selector": "S1",
+      "priority": "decile_balanced_round_robin",
+      "position": "P5",
+      "throttle_new_per_signal_date": null,
+      "exits": ["X1"],
+      "purpose": "prevent resolver turning S1 into smallest 1%"
+    },
+    "S1-C": {
+      "selector": "S1",
+      "priority": "deterministic_hash",
+      "position": "P5",
+      "throttle_new_per_signal_date": null,
+      "exits": ["X1"],
+      "purpose": "S1 factor without smallest-first concentration"
+    },
+    "S1-D": {
+      "selector": "S1",
+      "priority": "decile_balanced_round_robin",
+      "position": "P10",
+      "throttle_new_per_signal_date": null,
+      "exits": ["X1"],
+      "purpose": "concentration cost vs S1-B"
+    },
+    "S1-E": {
+      "selector": "S1",
+      "priority": "deterministic_hash",
+      "position": "P10",
+      "throttle_new_per_signal_date": null,
+      "exits": ["X1"],
+      "purpose": "concentration cost vs S1-C"
+    }
+  },
+  "no_other_portfolio_structures": true,
+  "capacity_reasons": {
+    "never_merge": ["NO_CASH", "MAX_POSITIONS", "THROTTLE", "ALREADY_HELD", "LIMIT_UP", "INELIGIBLE"],
+    "signals": "frozen mask True count",
+    "entry_attempts": "buy evaluations after already-held and throttle/max-position remainder exclusion",
+    "fills": "successful D+1 buys",
+    "NO_CASH": "allocation or lot not affordable from cash",
+    "MAX_POSITIONS": "simultaneous cap reached or exposure would exceed 100%",
+    "THROTTLE": "same-day new-fill cap reached; remainder not attempted",
+    "ALREADY_HELD": "symbol already in the book; signal ignored",
+    "LIMIT_UP": "TradabilityEngine buy_limit_up",
+    "INELIGIBLE": "TradabilityEngine ineligible/not_listed"
+  },
+  "concentration_metrics": [
+    "average_positions",
+    "median_positions",
+    "p90_positions",
+    "maximum_positions",
+    "average_exposure",
+    "p90_exposure",
+    "maximum_exposure",
+    "largest_single_name_pnl_contribution",
+    "top5_pnl_contribution",
+    "top10_pnl_contribution",
+    "largest_single_day_pnl_contribution",
+    "hhi_trade_pnl_by_symbol",
+    "s9_signals_per_cluster_distribution",
+    "s1_fills_by_bucket_B1_to_B5"
+  ],
+  "year_robustness": {
+    "window": "2017-2026 YTD",
+    "fields": ["return", "mdd", "trades", "win_rate", "exposure"],
+    "report": ["positive_years_over_years", "remove_best_year_final_nav_and_profitable", "worst_year"]
+  },
+  "half_sample": {
+    "first": "2017-2021",
+    "second": "2022-2026 YTD",
+    "do_not_tune_using_split": true
+  },
+  "regime": {
+    "used_as_filter": false,
+    "classification": "Selection Arena V1 PIT EW 120d MA and 20d return",
+    "labels": ["BULL", "NEUTRAL", "BEAR"],
+    "report": ["return_contribution", "trade_count", "win_rate", "profit_factor"]
+  },
+  "drawdown_forensics": {
+    "identify": ["mdd_start_peak_date", "trough_date", "recovery_date"],
+    "during_worst_drawdown": ["positions_held", "largest_losing_positions", "market_regime", "blocked_exits", "cluster_density"],
+    "cause_letters": ["A_selection_failure", "B_concentration", "C_correlated_market_event", "D_limit_down_inability_to_exit", "E_combination"],
+    "cause_rule": {
+      "B": "top1_loss_share_of_window_abs_pnl >= 0.40 OR top5_loss_share >= 0.80 OR maximum_positions <= 2",
+      "C": "trough_regime == BEAR AND (s9_cluster_on_trough >= p90_cluster OR rolling_prev_5_on_trough >= 3 * median_cluster)",
+      "D": "blocked_exit_days_in_window >= 1 AND a blocked trade is among the five largest losers",
+      "A": "mean_closed_trade_pnl_in_window < 0 AND not B AND not C AND not D",
+      "E": "two_or_more_of_B_C_D OR no_single_flag_isolates"
+    }
+  },
+  "robustness_tests": {
+    "remove_best_year": true,
+    "remove_top_5_trades": true,
+    "remove_top_10_trades": true,
+    "first_half_profitable": true,
+    "second_half_profitable": true,
+    "do_not_tune_using_result": true
+  },
+  "matched_size_pairs": [
+    ["S9-B", "S9-D"],
+    ["S9-C", "S9-E"],
+    ["S1-B", "S1-D"],
+    ["S1-C", "S1-E"]
+  ],
+  "red_team": {
+    "s9_reproduction_exact": 28140,
+    "s1_reproduction_exact": 990977,
+    "pit_poison_mismatches": 0,
+    "look_ahead": 0,
+    "later_delisted_inclusion": true,
+    "tradability_engine": "unchanged",
+    "gate": "unchanged",
+    "execution": "unchanged"
+  },
+  "memory": {
+    "machine": "M1 8GB",
+    "cache_only": true,
+    "peak_rss_target_mb": 2048,
+    "stop_if_peak_rss_mb_gt": 4096
+  },
+  "hash_seed": 20170103
+}

@@ -1,0 +1,175 @@
+{
+  "arena_id": "trading_arena_v1",
+  "round": 1,
+  "parameter_search": "forbidden",
+  "regime_filter": "forbidden",
+  "automated_execution": "forbidden",
+  "research_window": {
+    "start": "2017-01-01",
+    "end": "2026-08-18"
+  },
+  "universe": {
+    "kind": "dynamic_historical_a_share",
+    "unique_symbols": 5886,
+    "sha256": "82195429eb7a73c993e9bf4a2f204aac30cc8d6613f7f86880bc8c1df95732b7"
+  },
+  "selection_arena_v1_spec": "backend/app/research/arena/selection_arena_v1_spec.json",
+  "selection_arena_v1_sha256": "96ee738e43886dd79199b15bc6c966022f8ce53b615726d5115d15cfb77c1cb2",
+  "selectors": ["S9", "S1"],
+  "excluded_selectors": ["S0", "S2", "S3", "S4", "S5", "S6", "S7", "S8"],
+  "selection_mutation": "forbidden",
+  "capital": {
+    "initial_cny": 100000.0,
+    "side": "long_only",
+    "leverage": false,
+    "short_selling": false,
+    "cash_allowed": true,
+    "lot_size_shares": 100,
+    "allowed_tiers": [0.2, 0.3, 0.5],
+    "max_single_position": 0.5,
+    "max_exposure": 1.0,
+    "no_tier_upgrade_from_leftover_cash": true
+  },
+  "risk": {
+    "max_drawdown_hard_limit": 0.3,
+    "primary_rank_among_qualified": "final_nav",
+    "disqualify_if_mdd_above_limit": true,
+    "no_resize_to_rescue": true
+  },
+  "costs": {
+    "framework": "MatcherConfig defaults via TradabilityEngine portfolio",
+    "commission_pct": null,
+    "fees_pct": 0.0002,
+    "stamp_tax_pct": null,
+    "slippage_bps": 5.0,
+    "lot_size_shares": 100,
+    "transfer_fee": "not_modeled",
+    "cost_model_partial": true,
+    "cost_model_partial_reason": "Production MatcherConfig leaves stamp_tax_pct unset so sell-side stamp duty is 0. Project has a split-cost API but no approved date-varying A-share stamp schedule. V1 does not invent 0.1%/0.05% historical rates.",
+    "notes": [
+      "Buy leg: fees_pct 2bps commission + 5bps slippage.",
+      "Sell leg: fees_pct 2bps commission + 5bps slippage + stamp 0.",
+      "Fill prices are unadjusted raw OHLC. Indicators/MAs use PIT adj close."
+    ]
+  },
+  "execution": {
+    "entry_fill": "open_t+1",
+    "exit_fill": "open_t+1",
+    "stop_take_fill": "intrabar_conservative",
+    "fill_policy": "conservative",
+    "t_plus_one": true,
+    "tradability": "TradabilityEngine unchanged",
+    "gate": "unchanged",
+    "intraday_vwap": "not_available"
+  },
+  "ambiguity_policy": {
+    "same_bar_stop_and_take": "assume_stop_first",
+    "report_same_bar_ambiguity_count": true
+  },
+  "s9": {
+    "name": "PANIC_REVERSAL",
+    "selection": "exact Selection Arena V1 S9 mask",
+    "conflict_rank": "ret20_asc_then_ret5_asc_then_recovery_bar_desc_then_rank_circ_asc_then_symbol",
+    "recovery_bar": "adj_close/adj_open-1",
+    "entries": ["E1", "E2", "E3", "E4", "E5"],
+    "exits": ["X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8"]
+  },
+  "s1": {
+    "name": "SMALL_CAP",
+    "selection": "exact Selection Arena V1 S1 mask",
+    "conflict_rank": "circ_mv_asc_then_symbol",
+    "entries": ["E1", "E2"],
+    "exits": ["X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8", "X9"]
+  },
+  "entries": {
+    "E1": {
+      "id": "E1",
+      "rule": "D close signal confirmed, fill D+1 OPEN",
+      "gap": null
+    },
+    "E2": {
+      "id": "E2",
+      "s9": "INVALID_NOT_TESTED_NO_TRUE_INTRADAY_VWAP",
+      "s1": "D+1 OPEN only if D+1 open <= D close * 1.03"
+    },
+    "E3": {
+      "id": "E3",
+      "rule": "D+1 OPEN only if D+1 open <= D close * 1.03"
+    },
+    "E4": {
+      "id": "E4",
+      "rule": "D+1 OPEN only if D+1 open <= D close"
+    },
+    "E5": {
+      "id": "E5",
+      "rule": "D+1 OPEN only if D close * 0.97 <= D+1 open <= D close * 1.03"
+    }
+  },
+  "entry_arena": {
+    "sizing": 0.2,
+    "exits": ["X1", "X2", "X3"],
+    "no_stop": true,
+    "no_take": true,
+    "no_trailing": true,
+    "qualify": {
+      "independent_mean_net_gt_0": true,
+      "cohort_mean_net_gt_0": true,
+      "min_fill_rate": 0.20,
+      "min_filled": 50,
+      "min_positive_independent_years": 4,
+      "max_limit_up_share_of_attempts": 0.90
+    },
+    "freeze_max_per_selector": 2,
+    "freeze_rank": "cohort_mean_net_then_independent_mean_net_then_fill_rate",
+    "do_not_pick_by_nav_only": true
+  },
+  "exits": {
+    "X1": {"id": "X1", "max_hold_days": 5},
+    "X2": {"id": "X2", "max_hold_days": 10},
+    "X3": {"id": "X3", "max_hold_days": 20},
+    "X4": {"id": "X4", "stop_loss_pct": 0.08, "max_hold_days": 20},
+    "X5": {"id": "X5", "stop_loss_pct": 0.10, "max_hold_days": 20},
+    "X6": {"id": "X6", "take_profit_pct": 0.15, "stop_loss_pct": 0.08, "max_hold_days": 20},
+    "X7": {"id": "X7", "take_profit_pct": 0.20, "stop_loss_pct": 0.08, "max_hold_days": 20},
+    "X8": {"id": "X8", "trend": "close_lt_ma5", "min_hold_days": 2, "max_hold_days": 20},
+    "X9": {"id": "X9", "selectors": ["S1"], "trend": "close_lt_ma20", "max_hold_days": 40}
+  },
+  "exit_arena": {
+    "sizing": 0.2,
+    "qualify": {
+      "mdd_le": 0.3,
+      "final_nav_gt_initial": true
+    },
+    "freeze_rank_among_qualified": "final_nav"
+  },
+  "sizing": {
+    "P1": {"id": "P1", "kind": "fixed", "tier": 0.2},
+    "P2": {"id": "P2", "kind": "fixed", "tier": 0.3},
+    "P3": {"id": "P3", "kind": "fixed", "tier": 0.5},
+    "P4": {
+      "id": "P4",
+      "kind": "tiered",
+      "s9": {
+        "0.50": "rank_circ <= 0.20 AND ret20 <= -0.25",
+        "0.30": "else if ret20 <= -0.20 OR rank_circ <= 0.20",
+        "0.20": "otherwise"
+      },
+      "s1": {
+        "0.50": "rank_circ <= 0.02",
+        "0.30": "else if rank_circ <= 0.05",
+        "0.20": "otherwise (S1 already rank_circ <= 0.10)"
+      }
+    }
+  },
+  "conflict": {
+    "skip_if_remaining_cash_below_tier": true,
+    "skip_if_exposure_would_exceed_100pct": true,
+    "never_upgrade_size_to_fill_cash": true
+  },
+  "regime": {
+    "used_as_filter": false,
+    "classification": "Selection Arena V1 PIT EW 120d MA and 20d return"
+  },
+  "red_team_cutoffs": ["2020-06-30"],
+  "controls": ["CONTROL_CASH", "CONTROL_UNIVERSE_EW", "S9_LABEL_20D_DIAGNOSTIC"]
+}

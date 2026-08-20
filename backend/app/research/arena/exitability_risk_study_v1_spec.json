@@ -1,0 +1,156 @@
+{
+  "study_id": "exitability_risk_study_v1",
+  "kind": "ex_ante_exitability_risk_discovery",
+  "phase": "3.6",
+  "not_trading_arena_v3": true,
+  "parameter_search": "forbidden",
+  "threshold_optimization": "forbidden",
+  "portfolio_rerun": "forbidden",
+  "strategy_filter": "forbidden",
+  "selection_mutation": "forbidden",
+  "gate_mutation": "forbidden",
+  "tradability_engine_mutation": "forbidden",
+  "automated_execution": "forbidden",
+  "required_head": "dfd9b00482623bb12a9d1e77fb398cab764fd1ad",
+  "selection_arena_v1_sha256": "96ee738e43886dd79199b15bc6c966022f8ce53b615726d5115d15cfb77c1cb2",
+  "trading_arena_v1_sha256": "209ae5a9194ff992694eecd57766509ed269baa8cde006b17bbc993985d4e8e1",
+  "trading_arena_v2_spec_sha256": "2900c36a39342ea3b8b06393b69a7d998afa5985377e1ca4335687b9f62cb770",
+  "canonical_portfolio_semantics": "V2_SLOT_CORRECTED",
+  "research_window": {
+    "start": "2017-01-01",
+    "end": "2026-08-18"
+  },
+  "scientific_question": "On signal day D, using only information known on or before D, can future severe EXITABILITY RISK be identified?",
+  "population": {
+    "unit": "fill_eligible_E1_entry_opportunity",
+    "selectors": ["S9", "S1"],
+    "entry": "E1",
+    "signal_day": "D",
+    "fill_session": "D_plus_1_open",
+    "include_later_delisted": true,
+    "survivorship_filter": "forbidden",
+    "outcome_conditioned_sampling": "forbidden",
+    "do_not_restrict_to": ["losing_trades", "delisted_only", "blocked_only"]
+  },
+  "labels": {
+    "future_data_allowed_in_Y_only": true,
+    "engine": "canonical_TradabilityEngine_sell",
+    "fill_policy": "conservative",
+    "matching": "open",
+    "t_plus_one": true,
+    "first_sell_session": "entry_plus_1",
+    "horizons_sessions": [20, 60, 120],
+    "primary_horizon": 120,
+    "classes": {
+      "L0_NORMAL": {"blocked_sell_sessions": 0, "unresolved": false},
+      "L1_SHORT_BLOCK": {"blocked_sell_sessions_min": 1, "blocked_sell_sessions_max": 5},
+      "L2_MEDIUM_BLOCK": {"blocked_sell_sessions_min": 6, "blocked_sell_sessions_max": 20},
+      "L3_LONG_BLOCK": {"blocked_sell_sessions_min": 21, "blocked_sell_sessions_max": 60},
+      "L4_EXTREME_BLOCK": {
+        "blocked_sell_sessions_min": 61,
+        "or_unresolved_through_horizon_or_lifecycle": true
+      }
+    },
+    "unresolved": "available_sell_sessions < primary_horizon AND tradable_sell_sessions == 0",
+    "post_result_threshold_change": "forbidden",
+    "continuous": ["blocked_sell_sessions", "longest_consecutive_block"],
+    "root_cause": {
+      "LIMIT_DOWN": ["sell_limit_down"],
+      "SUSPENSION": ["sell_suspended", "sell_no_volume", "sell_no_bar"],
+      "ST": ["unknown_st_status"],
+      "DELISTING_PROCESS": ["delisted"],
+      "LIFECYCLE": ["not_listed", "not_in_universe"],
+      "DATA_UNKNOWN": ["unknown_limit", "ineligible", "sell_unknown_volume", "unknown_listing_metadata", "sell_invalid_price", "sell_unknown_previous_close"],
+      "MULTIPLE": "more_than_one_distinct_class_in_horizon",
+      "NONE": "no_blocked_sessions",
+      "do_not_infer_unsupported_cause": true
+    }
+  },
+  "predictors": {
+    "cutoff": "feature_timestamp <= D",
+    "forbidden": [
+      "future_delist_date_as_feature",
+      "future_ST",
+      "future_suspension",
+      "future_returns",
+      "future_limit_down",
+      "future_blocked_duration",
+      "future_market_cap",
+      "future_corporate_event",
+      "eventual_loss",
+      "eventual_exit_result",
+      "later_delisted_flag"
+    ],
+    "later_delisted_is_reporting_slice_only": true,
+    "missing": "expose_do_not_silently_impute",
+    "model_missing": "explicit_missing_indicator_plus_zero_fill_documented",
+    "families": {
+      "A_liquidity": [
+        "amount_d", "volume_d", "turnover_rate_d", "turnover_rate_f_d",
+        "amount_med5", "amount_med20", "turnover_med5", "turnover_med20",
+        "amount_d_over_med20", "amount_med5_over_med20"
+      ],
+      "B_limit": [
+        "ret_d_raw", "ret5_adj", "ret20_adj",
+        "dist_limit_up", "dist_limit_down",
+        "n_limit_up_5", "n_limit_up_20",
+        "n_limit_down_5", "n_limit_down_20",
+        "n_one_price_5", "n_one_price_20"
+      ],
+      "C_volatility": ["range_mean_5", "range_mean_20", "mdd_20"],
+      "D_suspension": [
+        "n_suspend_events_20", "n_suspend_events_60", "n_suspend_events_120",
+        "n_suspend_sessions_20", "n_suspend_sessions_60", "n_suspend_sessions_120",
+        "sessions_since_suspend"
+      ],
+      "E_st": [
+        "st_status_d", "n_st_sessions_20", "n_st_sessions_60", "n_st_sessions_120",
+        "st_enter_20", "st_exit_20"
+      ],
+      "F_size": ["circ_mv_d", "total_mv_d", "circ_mv_pct_d", "total_mv_pct_d"],
+      "G_lot": ["close_d", "open_d", "lot_value_d", "lot_value_over_100k"],
+      "H_listing": ["sessions_listed", "board"]
+    }
+  },
+  "time_split": {
+    "train_discovery_years": [2017, 2018, 2019, 2020, 2021],
+    "forward_test_years": [2022, 2023, 2024, 2025, 2026],
+    "split_by": "signal_day_D_year",
+    "random_shuffle_across_time": "forbidden"
+  },
+  "models": {
+    "primary_target": "L4",
+    "secondary_target": "L3_or_L4",
+    "allowed": ["l2_logistic", "shallow_decision_tree"],
+    "forbidden": ["deep_learning", "boosting_search", "automl", "hyperparameter_sweep"],
+    "l2_logistic": {
+      "penalty": "l2",
+      "strength": 1.0,
+      "standardize_on_train_only": true,
+      "intercept_unpenalized": true,
+      "max_epochs": 80,
+      "learning_rate": 0.5
+    },
+    "shallow_tree": {
+      "max_depth": 3,
+      "min_samples_leaf": 500,
+      "role": "diagnostic_splits_only"
+    }
+  },
+  "metrics": [
+    "base_rate", "roc_auc", "pr_auc", "precision", "recall", "brier",
+    "calibration_by_predicted_decile", "l4_rate_by_predicted_risk_decile"
+  ],
+  "classification": {
+    "A": "PREDICTABLE_AND_SEPARABLE",
+    "B": "PREDICTABLE_BUT_ENTANGLED",
+    "C": "NOT_PREDICTABLE",
+    "D": "DATA_INSUFFICIENT"
+  },
+  "memory": {
+    "peak_rss_target_mb": 2048.0,
+    "stop_rss_mb": 4096.0,
+    "cache_only": true
+  },
+  "known_cases": ["002827.SZ", "002296.SZ"]
+}

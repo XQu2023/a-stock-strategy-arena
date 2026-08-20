@@ -1,0 +1,141 @@
+{
+  "study_id": "exitability_tail_gate_v1",
+  "phase": "3.7",
+  "not_trading_arena_v3": true,
+  "parameter_search": "forbidden",
+  "threshold_optimization": "forbidden",
+  "nav_optimization": "forbidden",
+  "selection_mutation": "forbidden",
+  "separate_s9_s1_models": "forbidden",
+  "board_specific_models": "forbidden",
+  "annual_retraining": "forbidden",
+  "common_model": true,
+  "required_head": "dfd9b00482623bb12a9d1e77fb398cab764fd1ad",
+  "phase_3_6_spec_sha256": "ed73918fe57bc4cfabe1f5ca0dcb4c5508100ebce5e745310c7c0ba34640e2d8",
+  "selection_arena_v1_sha256": "96ee738e43886dd79199b15bc6c966022f8ce53b615726d5115d15cfb77c1cb2",
+  "trading_arena_v1_sha256": "209ae5a9194ff992694eecd57766509ed269baa8cde006b17bbc993985d4e8e1",
+  "trading_arena_v2_spec_sha256": "2900c36a39342ea3b8b06393b69a7d998afa5985377e1ca4335687b9f62cb770",
+  "canonical_portfolio_semantics": "V2_SLOT_CORRECTED",
+  "limit_join": "ts_code",
+  "artificial_ticker_cap": "forbidden",
+  "train": {
+    "start": "2017-01-01",
+    "end": "2021-12-31"
+  },
+  "forward": {
+    "start": "2022-01-01",
+    "end": "2026-08-18"
+  },
+  "target": "L4_EXTREME_BLOCK",
+  "model": {
+    "kind": "l2_logistic",
+    "penalty": "l2",
+    "strength": 1.0,
+    "max_epochs": 80,
+    "learning_rate": 0.5,
+    "standardize_on_train_only": true
+  },
+  "hygiene_dropped_features": [
+    "sessions_since_suspend"
+  ],
+  "hygiene_reason": "100% missing in training; missingness artifact in Phase 3.6",
+  "train_missing_pct_sessions_since_suspend": 1.0,
+  "model_features": [
+    "amount_d",
+    "volume_d",
+    "turnover_rate_d",
+    "turnover_rate_f_d",
+    "amount_med5",
+    "amount_med20",
+    "turnover_med5",
+    "turnover_med20",
+    "amount_d_over_med20",
+    "amount_med5_over_med20",
+    "ret_d_raw",
+    "ret5_adj",
+    "ret20_adj",
+    "dist_limit_up",
+    "dist_limit_down",
+    "n_limit_up_5",
+    "n_limit_up_20",
+    "n_limit_down_5",
+    "n_limit_down_20",
+    "n_one_price_5",
+    "n_one_price_20",
+    "range_mean_5",
+    "range_mean_20",
+    "mdd_20",
+    "n_suspend_events_20",
+    "n_suspend_events_60",
+    "n_suspend_events_120",
+    "n_suspend_sessions_20",
+    "n_suspend_sessions_60",
+    "n_suspend_sessions_120",
+    "n_st_sessions_20",
+    "n_st_sessions_60",
+    "n_st_sessions_120",
+    "st_enter_20",
+    "st_exit_20",
+    "circ_mv_d",
+    "total_mv_d",
+    "circ_mv_pct_d",
+    "total_mv_pct_d",
+    "close_d",
+    "open_d",
+    "lot_value_d",
+    "lot_value_over_100k",
+    "sessions_listed"
+  ],
+  "gates": {
+    "G0": {
+      "kind": "control",
+      "threshold": null
+    },
+    "G1": {
+      "kind": "train_top_decile",
+      "train_percentile": 0.9,
+      "threshold": 0.026008710104439392
+    },
+    "G2": {
+      "kind": "train_top_5pct",
+      "train_percentile": 0.95,
+      "threshold": 0.03787724807724238
+    }
+  },
+  "representatives": {
+    "S9": {
+      "structure": "S9-A",
+      "entry": "E1",
+      "exit": "X7",
+      "sizing": "P5",
+      "reason": "V2 spec primary S9 baseline (P5, X7); not NAV-max"
+    },
+    "S1": {
+      "structure": "S1-A",
+      "entry": "E1",
+      "exit": "X1",
+      "sizing": "P5",
+      "reason": "V2 spec S1 baseline (P5, X1, smallest_first); 002827 case"
+    }
+  },
+  "success_criteria": {
+    "l4_reduction_min": 0.5,
+    "edge_retention_20d_min": 0.7,
+    "mdd_relative_improvement_min": 0.2,
+    "must_remain_profitable": true,
+    "strong_success_mdd_le": 0.3
+  },
+  "classification": {
+    "A": "TAIL_GATE_VALIDATED",
+    "B": "RISK_PREDICTABLE_BUT_GATE_NOT_ECONOMIC",
+    "C": "GATE_HELPFUL_BUT_INSUFFICIENT",
+    "D": "FORWARD_FAILURE",
+    "E": "INFRASTRUCTURE_INVALID",
+    "A_requires_both_selectors_same_gate": true
+  },
+  "costs": {
+    "flag": "COST_MODEL_PARTIAL"
+  },
+  "automated_execution": "forbidden",
+  "annual_threshold_recalculation": "forbidden"
+}

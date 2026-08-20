@@ -1,0 +1,141 @@
+{
+  "arena_id": "selection_arena_v1",
+  "round": 1,
+  "parameter_search": "forbidden",
+  "portfolio_simulation": "forbidden",
+  "research_window": {
+    "start": "2017-01-01",
+    "end": "2026-08-18"
+  },
+  "universe": {
+    "kind": "dynamic_historical_a_share",
+    "unique_symbols": 5886,
+    "sha256": "82195429eb7a73c993e9bf4a2f204aac30cc8d6613f7f86880bc8c1df95732b7",
+    "survivorship_filter": "forbidden",
+    "later_delisted_retained": true
+  },
+  "selection_date": "D",
+  "information_cutoff": "features_ranks_filters_use_data_available_on_or_before_D",
+  "forward_returns": "labels_only",
+  "min_history_sessions": 61,
+  "common_eligibility": {
+    "listed": true,
+    "not_lifecycle_invalid": true,
+    "gate_eligible": true,
+    "st_semantics": "known_fail_closed_as_gate",
+    "sufficient_feature_history": true,
+    "daily_basic_circ_mv_required": true,
+    "arbitrary_market_cap_filter": false,
+    "arbitrary_liquidity_filter": false,
+    "arbitrary_industry_filter": false,
+    "current_listed_only_filter": false
+  },
+  "percentile_rank": {
+    "method": "average_ties_mergesort_then_position_over_n",
+    "cross_section": "common_eligible_on_D",
+    "bottom_p_selects": "rank_le_p",
+    "top_p_selects": "rank_ge_1_minus_p"
+  },
+  "s0": {
+    "id": "S0",
+    "name": "RANDOM_CONTROL",
+    "competes": false,
+    "seed": 20170103,
+    "count_rule": "median_of_S1_to_S9_counts_on_same_D",
+    "hash": "sha256(seed|ISO_DATE|symbol) ascending"
+  },
+  "engines": {
+    "S1": {
+      "name": "SMALL_CAP",
+      "family": "small_cap",
+      "circ_mv_percentile_max": 0.10,
+      "select": "bottom_10pct_circ_mv"
+    },
+    "S2": {
+      "name": "EXTREME_RELATIVE_STRENGTH",
+      "family": "momentum",
+      "score": "0.6*rank_20d+0.4*rank_60d",
+      "select": "top_5pct"
+    },
+    "S3": {
+      "name": "SMALL_CAP_X_STRENGTH",
+      "family": "small_cap",
+      "circ_mv_percentile_max": 0.20,
+      "rs20_percentile_min": 0.80,
+      "score": "0.55*rank_20d+0.45*(1-rank_circ_mv)",
+      "select": "top_5pct_of_eligible_or_all_qualifiers_if_fewer"
+    },
+    "S4": {
+      "name": "SECOND_IMPULSE",
+      "family": "second_impulse",
+      "impulse_lookback": 40,
+      "impulse_window": 10,
+      "impulse_min": 0.20,
+      "drawdown_min": -0.25,
+      "drawdown_max": -0.08,
+      "restart_ma": 5,
+      "restart_ret5_min": 0.0,
+      "break_prior_high_n": 10,
+      "not_extended_ret5_max": 0.18
+    },
+    "S5": {
+      "name": "SMALL_CAP_X_SECOND_IMPULSE",
+      "family": "second_impulse",
+      "requires": "S4",
+      "circ_mv_percentile_max": 0.20
+    },
+    "S6": {
+      "name": "EXTREME_RS_X_SECOND_IMPULSE",
+      "family": "second_impulse",
+      "requires": "S4",
+      "rs20_percentile_min": 0.90
+    },
+    "S7": {
+      "name": "BREAKOUT",
+      "family": "breakout",
+      "high_lookback": 60,
+      "exclude_D": true,
+      "ret20_min": 0.0
+    },
+    "S8": {
+      "name": "VOLUME_PRICE_BREAKOUT",
+      "family": "breakout",
+      "requires": "S7",
+      "volume_ratio_min": 1.5,
+      "volume_ma": 20,
+      "amount_gt_20d_median": true
+    },
+    "S9": {
+      "name": "PANIC_REVERSAL",
+      "family": "contrarian",
+      "ret5_max": -0.12,
+      "ret20_max": -0.15,
+      "close_gt_open": true,
+      "close_ge_prev_close": true
+    }
+  },
+  "horizons": [5, 10, 20, 40],
+  "primary_horizon": 20,
+  "cohort_stride_equals_horizon": true,
+  "benchmark": "pit_equal_weight_eligible_universe",
+  "regime": {
+    "used_as_filter": false,
+    "ma": 120,
+    "bull": "ew_close_gt_ma120_and_ew_ret20_gt_0",
+    "bear": "ew_close_lt_ma120_and_ew_ret20_lt_0",
+    "otherwise": "NEUTRAL"
+  },
+  "right_tail_score": {
+    "weights": {
+      "excess_mean_20d": 0.30,
+      "p_ge_20": 0.25,
+      "p_ge_30": 0.20,
+      "p95_20d": 0.15,
+      "median_20d": 0.10
+    },
+    "standardize": "zscore_across_S1_to_S9"
+  },
+  "size_quintiles_engines": ["S2", "S4", "S6", "S7", "S8", "S9"],
+  "red_team_cutoffs": ["2018-06-29", "2020-06-30", "2022-06-30"],
+  "random_seed": 20170103
+}

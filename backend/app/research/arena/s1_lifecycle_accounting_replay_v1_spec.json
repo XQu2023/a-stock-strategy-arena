@@ -1,0 +1,44 @@
+{
+  "study_id": "s1_lifecycle_accounting_replay_v1",
+  "phase": "3.8.1",
+  "not_trading_arena_v3": true,
+  "parameter_search": "forbidden",
+  "nav_optimization": "forbidden",
+  "strategy_mutation": "forbidden",
+  "s9_replay": "forbidden",
+  "required_head": "dfd9b00482623bb12a9d1e77fb398cab764fd1ad",
+  "accounting_semantic": "DELISTING_ACCOUNTING_V1",
+  "accounting_spec_sha256": "f055dd6ad8a82e4ddb06e19b06d06ef7f04d09ea092ef64663866d9c6f50daa8",
+  "phase_3_7_spec_sha256": "c05ece3d62180b65a5063c25904c2fbed0d779e52508f486688d11afb775ca50",
+  "primary_curve": "TRADABLE_NAV",
+  "sizing_equity": "TRADABLE_NAV",
+  "cost_model": "COST_MODEL_PARTIAL",
+  "old_dead_book_start": "2023-07-12",
+  "forward": {"start": "2022-01-01", "end": "2026-08-18"},
+  "systems": ["S1-A/E1/X1/P5/G0", "S1-A/E1/X1/P5/G1", "S1-A/E1/X1/P5/G2"],
+  "classification_frozen_before_nav": true,
+  "viable_tradable": {
+    "cagr_gt_0": true,
+    "tradable_nav_mdd_le": 0.30,
+    "post_death_fills_gt_0": true
+  },
+  "gate_material": {
+    "mdd_relative_improvement_min": 0.20,
+    "edge_retention_20d_min": 0.70,
+    "l4_reduction_min": 0.50
+  },
+  "forward_half_years": {
+    "first": [2022, 2023],
+    "second": [2024, 2025, 2026]
+  },
+  "classification": {
+    "E": "PIT, sizing, or accounting invariant violations, or replay incomplete",
+    "C": "G0 meets viable_tradable AND G1/G2 MDD relative improvement vs G0 < 0.20",
+    "A": "G0 does not meet viable_tradable AND (G1 or G2) meets viable_tradable AND MDD relative improvement >= 0.20 AND edge retention >= 0.70 AND L4 reduction >= 0.50",
+    "D": "G0, G1, and G2 all fail viable_tradable",
+    "B": "not E/C/A/D; independent 20d edge exists (control or accepted > 0) but gate does not meet A"
+  },
+  "classification_priority": ["E", "C", "A", "D", "B"],
+  "total_wealth_mdd": "UNKNOWN_WHEN_RECOVERY_UNKNOWN",
+  "economic_total_wealth_mdd": "UNKNOWN"
+}

@@ -1,0 +1,51 @@
+{
+  "study_id": "s1_edge_location_v1",
+  "phase": "3.8.4",
+  "not_trading_arena_v3": true,
+  "parameter_search": "forbidden",
+  "portfolio_simulation": "forbidden",
+  "strategy_mutation": "forbidden",
+  "smallest_first_mutation": "forbidden",
+  "gate_application": "forbidden",
+  "s9_replay": "forbidden",
+  "required_head": "1e0f998b5511fa126b50890da7d1d87c89275105",
+  "s1_signals_frozen": 990977,
+  "s1_definition": "bottom_10pct_pit_circ_mv",
+  "classification_d_frozen": true,
+  "primary_curve": "opportunity_labels",
+  "windows": {
+    "FULL": {"start": "2017-01-01", "end": "2026-08-18"},
+    "TRAIN": {"start": "2017-01-01", "end": "2021-12-31"},
+    "FORWARD": {"start": "2022-01-01", "end": "2026-08-18"},
+    "DRAW": {"start": "2022-01-17", "end": "2023-10-23"},
+    "POST": {"start": "2023-10-24", "end": "2026-08-18"}
+  },
+  "size_feature": "circ_mv_pct_eligible_d",
+  "size_buckets": [
+    {"id": "B1", "lo": 0.0, "hi": 0.01, "right": "open"},
+    {"id": "B2", "lo": 0.01, "hi": 0.02, "right": "open"},
+    {"id": "B3", "lo": 0.02, "hi": 0.05, "right": "open"},
+    {"id": "B4", "lo": 0.05, "hi": 0.10, "right": "closed"}
+  ],
+  "horizons": [5, 10, 20, 40],
+  "primary_horizon": 20,
+  "liquidity_quartiles": [0.0, 0.25, 0.50, 0.75, 1.01],
+  "g1_threshold": 0.026008710104439392,
+  "min_year_n": 100,
+  "families": [
+    "EXTREME_LEFT_TAIL_IS_THE_EDGE",
+    "TRADEABLE_SMALL_CAP_SWEET_SPOT",
+    "SIZE_MONOTONIC",
+    "BJ_SPECIFIC",
+    "LIQUIDITY_SPECIFIC",
+    "NO_STABLE_LOCATION",
+    "MIXED"
+  ],
+  "evidence_rules": {
+    "flat_spread_max": 0.005,
+    "material_gap": 0.005,
+    "robust_year_share_min": 0.5,
+    "min_positive_excess_years_all_dead": 4
+  },
+  "attribution_frozen_before_returns": true
+}

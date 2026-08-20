@@ -1,0 +1,42 @@
+{
+  "study_id": "s1_drawdown_attribution_v1",
+  "phase": "3.8.2",
+  "not_trading_arena_v3": true,
+  "parameter_search": "forbidden",
+  "nav_optimization": "forbidden",
+  "strategy_mutation": "forbidden",
+  "s9_replay": "forbidden",
+  "required_head": "1e0f998b5511fa126b50890da7d1d87c89275105",
+  "phase_3_8_1_commit": "1e0f998b5511fa126b50890da7d1d87c89275105",
+  "accounting_semantic": "DELISTING_ACCOUNTING_V1",
+  "accounting_spec_sha256": "f055dd6ad8a82e4ddb06e19b06d06ef7f04d09ea092ef64663866d9c6f50daa8",
+  "phase_3_7_spec_sha256": "c05ece3d62180b65a5063c25904c2fbed0d779e52508f486688d11afb775ca50",
+  "primary_curve": "TRADABLE_NAV",
+  "classification_d_frozen": true,
+  "frozen_classification": "D",
+  "cost_model": "COST_MODEL_PARTIAL",
+  "systems": ["S1-A/E1/X1/P5/G1", "S1-A/E1/X1/P5/G2"],
+  "identity_mdd": {
+    "G1": 0.513729687884851,
+    "G2": 0.48046524757000497
+  },
+  "identity_mdd_tolerance": 1e-8,
+  "source_priority": [
+    "RESIDUAL_LEAK",
+    "BLOCKED_EXIT",
+    "SINGLE_NAME",
+    "CONCENTRATED_BOOK",
+    "FAST_CRASH",
+    "SLOW_BLEED",
+    "MIXED"
+  ],
+  "source_thresholds": {
+    "single_name_share_min": 0.40,
+    "concentrated_top5_share_min": 0.50,
+    "fast_crash_20d_share_min": 0.70,
+    "slow_bleed_20d_share_max": 0.40,
+    "slow_bleed_min_sessions": 60,
+    "blocked_exit_mark_share_min": 0.30
+  },
+  "attribution_frozen_before_names": true
+}

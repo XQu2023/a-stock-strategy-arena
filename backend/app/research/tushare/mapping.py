@@ -29,6 +29,24 @@ MIN_FACTOR_CHANGES = 2
 DAILY_NUMERIC_FIELDS = ("open", "high", "low", "close", "vol", "amount")
 ADJ_NUMERIC_FIELDS = ("adj_factor",)
 LIMIT_NUMERIC_FIELDS = ("pre_close", "up_limit", "down_limit")
+DAILY_BASIC_NUMERIC_FIELDS = (
+    "close",
+    "turnover_rate",
+    "turnover_rate_f",
+    "volume_ratio",
+    "pe",
+    "pe_ttm",
+    "pb",
+    "ps",
+    "ps_ttm",
+    "dv_ratio",
+    "dv_ttm",
+    "total_share",
+    "float_share",
+    "free_share",
+    "total_mv",
+    "circ_mv",
+)
 DATE_FIELDS = ("list_date", "delist_date", "trade_date", "cal_date")
 
 Board = Literal["main", "chinext", "star", "bj"]
@@ -217,6 +235,10 @@ def typed_daily_frame(frame: pl.DataFrame) -> pl.DataFrame:
 
 def typed_adj_factor_frame(frame: pl.DataFrame) -> pl.DataFrame:
     return cast_numeric_columns(frame, ADJ_NUMERIC_FIELDS)
+
+
+def typed_daily_basic_frame(frame: pl.DataFrame) -> pl.DataFrame:
+    return cast_numeric_columns(frame, DAILY_BASIC_NUMERIC_FIELDS)
 
 
 def _day_kind(

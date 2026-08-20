@@ -1,0 +1,267 @@
+{
+  "amount_unit": "tushare_thousands_cny",
+  "arena_id": "strategy_arena_v1",
+  "capital": {
+    "allowed_tiers": [
+      0.2,
+      0.3,
+      0.5
+    ],
+    "borrowing": false,
+    "cash_is_valid": true,
+    "initial_cny": 100000.0,
+    "leverage": false,
+    "lot_size_shares": 100,
+    "max_exposure": 1.0,
+    "max_single_position": 0.5,
+    "no_partial_tier_fill": true,
+    "no_tier_upgrade_from_leftover_cash": true,
+    "short_selling": false,
+    "side": "long_only"
+  },
+  "conflict": {
+    "allocate_in_sort_order": true,
+    "skip_if_exposure_would_exceed_100pct": true,
+    "skip_if_remaining_cash_below_tier": true,
+    "sort": "signal_strength_desc_then_symbol"
+  },
+  "controls": {
+    "CONTROL_CASH": {
+      "competes_for_champion": false,
+      "description": "100% cash. NAV stays at initial capital.",
+      "id": "CONTROL_CASH",
+      "name": "Cash"
+    },
+    "CONTROL_UNIVERSE_EW": {
+      "competes_for_champion": false,
+      "description": "Equal-weight daily total-return index of present eligible sample names. CSI300/index bars are not in the research cache. Zero cost. Diagnostic only.",
+      "id": "CONTROL_UNIVERSE_EW",
+      "name": "Stage C universe equal-weight"
+    }
+  },
+  "execution": {
+    "commission_pct": null,
+    "entry_fill": "open_t+1",
+    "exit_fill": "open_t+1",
+    "fees_pct": 0.0002,
+    "fill_policy": "conservative",
+    "framework": "TradabilityEngine + MatcherConfig defaults via arena portfolio",
+    "intraday": false,
+    "notes": [
+      "Costs follow existing MatcherConfig defaults: 2 bps commission + 5 bps slippage per side.",
+      "Stamp tax unset (0) to match current production default; not changed for arena results.",
+      "Limit-up/down, halt, UNKNOWN ST, Gate eligibility, listing/delisting use Stage C lookups.",
+      "Fill prices are unadjusted raw OHLC. Indicators use contemporaneous adj_factor (PIT hfq)."
+    ],
+    "signal_timing": "close_confirmed_then_next_tradable_open",
+    "slippage_bps": 5.0,
+    "stamp_tax_pct": null,
+    "t_plus_one": true
+  },
+  "parameter_search": "forbidden",
+  "research_window": {
+    "end": "2026-08-18",
+    "start": "2017-01-01"
+  },
+  "risk": {
+    "max_drawdown_hard_limit": 0.3,
+    "primary_rank": "final_nav"
+  },
+  "round": 1,
+  "sample": {
+    "name": "sample_C_2017_boundary",
+    "sha256": "51c6f793f20f897ae2b6fb63ccdac12105453e8710c9fd06efd0a5aa97f85f75",
+    "size": 512
+  },
+  "strategies": {
+    "S1": {
+      "entry": {
+        "atr_fast_vs_slow_max": 0.75,
+        "breakout_volume_ratio": 1.2,
+        "impulse_10d_min": 0.15,
+        "impulse_1d_min": 0.07,
+        "impulse_lookback": 15,
+        "min_amount": 15000,
+        "ret_5d_max": 0.05,
+        "ret_5d_min": -0.08
+      },
+      "entry_timing": "close_confirmed_next_open",
+      "exit": {
+        "close_below_ma20": true,
+        "max_hold_days": 20,
+        "stop_loss_pct": 0.08
+      },
+      "hypothesis": "First abnormal impulse marks attention; the higher-odds entry is a later orderly consolidation and second breakout, not the first limit-up chase.",
+      "id": "S1",
+      "lookbacks": {
+        "atr_fast": 5,
+        "atr_slow": 15,
+        "impulse": 15,
+        "ma": 20,
+        "vol": 20
+      },
+      "name": "SECOND_IMPULSE",
+      "regime_filter": "NO",
+      "strength": "20d_return_rank",
+      "tiers": {
+        "0.20": "impulse + contraction + second breakout above prior 10d high",
+        "0.30": "20% setup and 20d return rank >= 0.70",
+        "0.50": "30% setup and 20d return rank >= 0.85 and volume ratio >= 1.5"
+      }
+    },
+    "S2": {
+      "entry": {
+        "min_amount": 20000,
+        "require_close_above_ma20": true,
+        "require_ma20_above_ma60": true,
+        "rs20_rank_min": 0.9,
+        "rs60_rank_min": 0.8
+      },
+      "entry_timing": "ranking_confirmed_next_open",
+      "exit": {
+        "close_below_ma20": true,
+        "max_hold_days": 40,
+        "rs20_rank_below": 0.4,
+        "stop_loss_pct": 0.1
+      },
+      "hypothesis": "A small account can hold only the strongest names and stay in cash when breadth is weak.",
+      "id": "S2",
+      "lookbacks": {
+        "ma_fast": 20,
+        "ma_slow": 60,
+        "rs_fast": 20,
+        "rs_slow": 60
+      },
+      "name": "RELATIVE_STRENGTH_CONCENTRATION",
+      "regime_filter": "YES",
+      "regime_rule": "No new entries when the sample-universe median 20d return on the signal bar is < 0. Breadth is PIT at that close. Not an index series.",
+      "strength": "rs20_rank",
+      "tiers": {
+        "0.20": "rs20 rank >= 0.90 and rs60 rank >= 0.80",
+        "0.30": "rs20 rank >= 0.95 and rs60 rank >= 0.85",
+        "0.50": "rs20 rank >= 0.97 and rs60 rank >= 0.90"
+      }
+    },
+    "S3": {
+      "entry": {
+        "event": "prior_bar_ordinary_limit_up",
+        "hold_vs_event_close_min": 0.97,
+        "ignore_sentinel_as_limit_up": true,
+        "min_amount": 20000,
+        "signal_bar_must_not_be_ordinary_limit_up": true
+      },
+      "entry_timing": "close_confirmed_next_open",
+      "exit": {
+        "close_below_event_close": true,
+        "max_hold_days": 8,
+        "stop_loss_pct": 0.07
+      },
+      "hypothesis": "A valid ordinary limit-up can leave short continuation. The locked day itself is not assumed fillable.",
+      "id": "S3",
+      "name": "LIMIT_UP_CONTINUATION",
+      "regime_filter": "NO",
+      "strength": "event_amount",
+      "tiers": {
+        "0.20": "hold after ordinary limit-up, not locked on signal bar",
+        "0.30": "20% setup and event-day amount >= 50000",
+        "0.50": "30% setup and signal close > event high"
+      }
+    },
+    "S4": {
+      "entry": {
+        "min_amount": 15000,
+        "prior_60d_return_min": 0.2,
+        "pullback_from_20d_high_max": 0.2,
+        "pullback_from_20d_high_min": 0.08,
+        "recovery_close_above_ma20": true,
+        "require_close_above_ma60": true
+      },
+      "entry_timing": "recovery_confirmed_next_open",
+      "exit": {
+        "close_below_ma60": true,
+        "max_hold_days": 25,
+        "stop_loss_pct": 0.08
+      },
+      "hypothesis": "An established uptrend that pulls back in an orderly way and then recovers can offer better odds than chasing the first breakout.",
+      "id": "S4",
+      "lookbacks": {
+        "swing": 20,
+        "trend": 60
+      },
+      "name": "STRONG_PULLBACK_RESTART",
+      "regime_filter": "NO",
+      "strength": "rs60_rank",
+      "tiers": {
+        "0.20": "prior strength + 8-20% pullback + MA20 recovery",
+        "0.30": "20% setup and 60d return rank >= 0.70",
+        "0.50": "30% setup and pullback in 0.10-0.18 and 60d return rank >= 0.85"
+      }
+    },
+    "S5": {
+      "entry": {
+        "close_vs_ma60_floor": 0.92,
+        "min_amount": 15000,
+        "panic_1d_max": -0.07,
+        "panic_3d_max": -0.12,
+        "prior_60d_return_min": 0.0,
+        "reversal_close_gt_open": true,
+        "reversal_close_gt_prev_close": true,
+        "reversal_volume_ratio": 1.3
+      },
+      "entry_timing": "reversal_confirmed_next_open",
+      "exit": {
+        "max_hold_days": 8,
+        "new_low_vs_panic_low": true,
+        "stop_loss_pct": 0.05,
+        "take_profit_pct": 0.08
+      },
+      "hypothesis": "A quality name with a short panic decline and then clear demand can mean-revert quickly. Not buy-the-dip without reversal evidence.",
+      "id": "S5",
+      "lookbacks": {
+        "prior": 60,
+        "vol": 20
+      },
+      "name": "PANIC_REVERSAL",
+      "regime_filter": "NO",
+      "strength": "panic_depth",
+      "tiers": {
+        "0.20": "prior non-negative 60d + panic + reversal bar",
+        "0.30": "20% setup and prior 60d return >= 0.10",
+        "0.50": "30% setup and reversal amount >= 30000 and close > MA20"
+      }
+    },
+    "S6": {
+      "entry": {
+        "compression_range_pct_max": 0.12,
+        "min_amount": 20000,
+        "prior_60d_return_min": 0.1,
+        "require_close_above_ma60": true,
+        "require_ma20_above_ma60": true,
+        "volume_ratio_min": 1.5
+      },
+      "entry_timing": "breakout_confirmed_next_open",
+      "exit": {
+        "close_below_ma20": true,
+        "max_hold_days": 60,
+        "no_mechanical_3d_exit": true,
+        "stop_loss_pct": 0.1
+      },
+      "hypothesis": "Large winners more often come from an existing trend that compresses then accelerates, not from calling a bottom.",
+      "id": "S6",
+      "lookbacks": {
+        "base": 10,
+        "breakout": 20,
+        "trend": 60
+      },
+      "name": "TREND_ACCELERATION_BREAKOUT",
+      "regime_filter": "YES",
+      "regime_rule": "No new entries when sample-universe median 20d return on the signal bar is < -0.03.",
+      "strength": "rs20_rank",
+      "tiers": {
+        "0.20": "trend + compression + 20d high breakout",
+        "0.30": "20% setup and 20d return rank >= 0.80",
+        "0.50": "30% setup and 20d return rank >= 0.90 and volume ratio >= 2.0"
+      }
+    }
+  }
+}

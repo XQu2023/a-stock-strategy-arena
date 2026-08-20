@@ -27,6 +27,7 @@ from app.research.tushare.mapping import (
     parse_tushare_date,
     st_kind_from_row,
     typed_adj_factor_frame,
+    typed_daily_basic_frame,
     typed_daily_frame,
     typed_stk_limit_frame,
     yyyymmdd,
@@ -37,6 +38,11 @@ DAILY_FIELDS = "ts_code,trade_date,open,high,low,close,vol,amount"
 ADJ_FIELDS = "ts_code,trade_date,adj_factor"
 ST_FIELDS = "ts_code,name,trade_date,type,type_name"
 LIMIT_FIELDS = "trade_date,ts_code,pre_close,up_limit,down_limit"
+DAILY_BASIC_FIELDS = (
+    "ts_code,trade_date,close,turnover_rate,turnover_rate_f,volume_ratio,"
+    "pe,pe_ttm,pb,ps,ps_ttm,dv_ratio,dv_ttm,total_share,float_share,free_share,"
+    "total_mv,circ_mv"
+)
 SUSPEND_FIELDS = "ts_code,trade_date,suspend_timing,suspend_type"
 CAL_FIELDS = "exchange,cal_date,is_open,pretrade_date"
 NAMECHANGE_FIELDS = "ts_code,name,start_date,end_date,change_reason"
@@ -355,6 +361,15 @@ class TushareFetcher:
             symbol=symbol,
         )
         return None if frame is None else typed_stk_limit_frame(frame)
+
+    def daily_basic(self, symbol: str, start: date, end: date) -> pl.DataFrame | None:
+        frame = self.try_load(
+            "daily_basic",
+            {"ts_code": symbol, "start_date": yyyymmdd(start), "end_date": yyyymmdd(end)},
+            DAILY_BASIC_FIELDS,
+            symbol=symbol,
+        )
+        return None if frame is None else typed_daily_basic_frame(frame)
 
     def suspend_d(self, symbol: str, start: date, end: date) -> pl.DataFrame | None:
         return self.try_load(

@@ -66,6 +66,7 @@ class ResearchCache:
         api_name: str,
         params: dict[str, Any] | None,
         fields: str,
+        extra_meta: dict[str, Any] | None = None,
     ) -> None:
         frame.write_parquet(self.raw_path(key))
         meta = {
@@ -75,7 +76,9 @@ class ResearchCache:
             "row_count": frame.height,
             "stored_at": datetime.now(UTC).isoformat(),
         }
-        self.meta_path(key).write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        if extra_meta:
+            meta.update(sanitize(extra_meta))
+        self.meta_path(key).write_text(json.dumps(meta, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
     def load_or_query(
         self,

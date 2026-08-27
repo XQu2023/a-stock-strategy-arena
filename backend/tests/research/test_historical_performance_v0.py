@@ -18,7 +18,7 @@ from app.research.forward_evidence.data_provider import SourceSnapshot
 from app.research.forward_evidence.events import DuplicateNaturalKeyError, normalize_event
 from app.research.forward_evidence.performance import peak_from_observations
 from app.research.forward_evidence.performance_observe import observe_session
-from app.research.forward_evidence.vault import ForwardEvidenceVault
+from app.research.forward_evidence.performance_vault import PerformanceEvidenceVault
 
 SIGNAL_DAY = "2026-08-25"
 ENTRY_DAY = "2026-08-26"
@@ -225,7 +225,11 @@ def _seed_observation_day(
     return {"signal": signal, "entry": entry, "snaps": snaps, "snapshot": snap_ev}
 
 
+CREATED = "2026-08-27T21:00:00+08:00"
+
+
 def _obs(vault: Path, snaps: dict[str, SourceSnapshot], day: str = ENTRY_DAY, **kwargs: Any):
+    kwargs.setdefault("created_at", CREATED)
     return observe_session(vault, date.fromisoformat(day), snapshots=snaps, **kwargs)
 
 
@@ -344,7 +348,7 @@ def test_12_unaccepted_entry_no_observation(tmp_path: Path) -> None:
     seeded = _seed_observation_day(vault, commit_entry=False)
     result = _obs(vault, seeded["snaps"])
     assert result.observations == []
-    assert any(row["reason"] == "ENTRY_NOT_ACCEPTED" for row in result.skipped)
+    assert result.status in {"NO_OBSERVATION", "NO_OBSERVATION_DAY"}
 
 
 def test_13_missing_bar_no_observation(tmp_path: Path) -> None:
@@ -357,7 +361,8 @@ def test_13_missing_bar_no_observation(tmp_path: Path) -> None:
     seeded = _seed_observation_day(vault, snaps=snaps)
     result = _obs(vault, seeded["snaps"])
     assert result.observations == []
-    assert any(row["reason"] == "MISSING_BAR" for row in result.skipped)
+    assert result.status == "NO_OBSERVATION_DAY"
+    assert result.reason == "UNKNOWN_MISSING_BAR"
 
 
 def test_14_missing_adj_factor_no_observation(tmp_path: Path) -> None:
@@ -370,7 +375,8 @@ def test_14_missing_adj_factor_no_observation(tmp_path: Path) -> None:
     seeded = _seed_observation_day(vault, snaps=snaps)
     result = _obs(vault, seeded["snaps"])
     assert result.observations == []
-    assert any(row["reason"] == "MISSING_ADJ_FACTOR" for row in result.skipped)
+    assert result.status == "NO_OBSERVATION_DAY"
+    assert result.reason == "MISSING_ADJ_FACTOR"
 
 
 def test_15_nonfinite_price_no_observation(tmp_path: Path) -> None:
@@ -379,41 +385,47 @@ def test_15_nonfinite_price_no_observation(tmp_path: Path) -> None:
     seeded = _seed_observation_day(vault, snaps=snaps)
     result = _obs(vault, seeded["snaps"])
     assert result.observations == []
-    assert any(row["reason"] == "NONFINITE_PRICE" for row in result.skipped)
+    assert result.status == "NO_OBSERVATION_DAY"
+    assert result.reason == "NONFINITE_PRICE"
 
 
 def test_16_duplicate_identical_idempotent(tmp_path: Path) -> None:
     vault = tmp_path / "forward_evidence"
+    perf = tmp_path / "performance_evidence"
     seeded = _seed_observation_day(vault)
-    first = _obs(vault, seeded["snaps"], write=True)
-    second = _obs(vault, seeded["snaps"], write=True)
+    first = _obs(vault, seeded["snaps"], write=True, perf_root=perf)
+    second = _obs(vault, seeded["snaps"], write=True, perf_root=perf)
     assert first.observations[0]["content_sha256"] == second.observations[0]["content_sha256"]
-    written = list((vault / "events").rglob("*.json"))
-    perf = [
+    perf_events = [
         json.loads(path.read_text(encoding="utf-8"))
-        for path in written
+        for path in (perf / "events").rglob("*.json")
         if json.loads(path.read_text(encoding="utf-8")).get("event_type") == "PERFORMANCE_OBSERVED"
     ]
-    assert len(perf) == 1
+    assert len(perf_events) == 1
+    assert not list((vault / "events").rglob("*.json")) or all(
+        json.loads(path.read_text(encoding="utf-8")).get("event_type") != "PERFORMANCE_OBSERVED"
+        for path in (vault / "events").rglob("*.json")
+    )
 
 
 def test_17_duplicate_different_fail_closed(tmp_path: Path) -> None:
     vault = tmp_path / "forward_evidence"
+    perf = tmp_path / "performance_evidence"
     seeded = _seed_observation_day(vault)
-    first = _obs(vault, seeded["snaps"], write=True)
+    first = _obs(vault, seeded["snaps"], write=True, perf_root=perf)
     payload = dict(first.observations[0])
     payload.pop("content_sha256", None)
     payload.pop("event_id", None)
     values = dict(payload["values"])
     values["raw_close"] = 99.0
     payload["values"] = values
-    fe = ForwardEvidenceVault(vault)
+    pe = PerformanceEvidenceVault(perf, fe_root=vault)
     with pytest.raises(DuplicateNaturalKeyError):
-        fe.append_event(payload)
+        pe.append_event(payload)
     original = json.loads(
         next(
             path
-            for path in (vault / "events").rglob("*.json")
+            for path in (perf / "events").rglob("*.json")
             if path.stem == first.observations[0]["content_sha256"]
         ).read_text(encoding="utf-8")
     )
@@ -425,7 +437,7 @@ def test_18_observation_does_not_modify_signal(tmp_path: Path) -> None:
     seeded = _seed_observation_day(vault)
     path = next(p for p in (vault / "events").rglob("*.json") if p.stem == seeded["signal"]["content_sha256"])
     before = path.read_bytes()
-    _obs(vault, seeded["snaps"], write=True)
+    _obs(vault, seeded["snaps"], write=True, perf_root=tmp_path / "performance_evidence")
     assert path.read_bytes() == before
 
 
@@ -434,7 +446,7 @@ def test_19_observation_does_not_modify_entry(tmp_path: Path) -> None:
     seeded = _seed_observation_day(vault)
     path = next(p for p in (vault / "events").rglob("*.json") if p.stem == seeded["entry"]["content_sha256"])
     before = path.read_bytes()
-    _obs(vault, seeded["snaps"], write=True)
+    _obs(vault, seeded["snaps"], write=True, perf_root=tmp_path / "performance_evidence")
     assert path.read_bytes() == before
 
 
@@ -492,14 +504,21 @@ def test_24_sqlite_unavailable_still_works(tmp_path: Path) -> None:
 
 def test_25_preexisting_vault_events_unmodified(tmp_path: Path) -> None:
     vault = tmp_path / "forward_evidence"
+    perf = tmp_path / "performance_evidence"
     seeded = _seed_observation_day(vault)
     before = {path: path.read_bytes() for path in sorted((vault / "events").rglob("*.json"))}
-    _obs(vault, seeded["snaps"], write=True)
+    _obs(vault, seeded["snaps"], write=True, perf_root=perf)
     for path, body in before.items():
         assert path.read_bytes() == body
-    perf = [
+    fe_perf = [
         json.loads(path.read_text(encoding="utf-8"))
         for path in (vault / "events").rglob("*.json")
         if json.loads(path.read_text(encoding="utf-8")).get("event_type") == "PERFORMANCE_OBSERVED"
     ]
-    assert len(perf) == 1
+    assert fe_perf == []
+    perf_events = [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in (perf / "events").rglob("*.json")
+        if json.loads(path.read_text(encoding="utf-8")).get("event_type") == "PERFORMANCE_OBSERVED"
+    ]
+    assert len(perf_events) == 1

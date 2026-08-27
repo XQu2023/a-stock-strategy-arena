@@ -11,6 +11,7 @@ from app.research.arena.trading_run import _adj
 from app.research.forward_evidence.calendar_index import TradingCalendar
 from app.research.forward_evidence.constants import SPEC_PERF_DAILY
 from app.research.forward_evidence.hashes import canonical_json, sha256_canonical
+from app.research.forward_evidence.performance_events import require_perf_session_id
 
 PERF_CONTRACT = {
     "spec_id": SPEC_PERF_DAILY,
@@ -29,6 +30,7 @@ OBSERVATION_CLOCK = "15:00:00+08:00"
 REQUIRED_VALUE_KEYS = (
     "observation_session",
     "entry_session",
+    "signal_event_id",
     "entry_event_id",
     "entry_adj_open",
     "raw_close",
@@ -136,6 +138,7 @@ def observation_values(
     *,
     observation_session: date,
     entry_session: date,
+    signal_event_id: str,
     entry_event_id: str,
     entry_adj_open: float,
     raw_close: float,
@@ -155,6 +158,7 @@ def observation_values(
     values = {
         "observation_session": observation_session.isoformat(),
         "entry_session": entry_session.isoformat(),
+        "signal_event_id": str(signal_event_id),
         "entry_event_id": str(entry_event_id),
         "entry_adj_open": float(entry_adj_open),
         "raw_close": float(raw_close),
@@ -178,14 +182,18 @@ def performance_payload(
     observation_session: date,
     values: dict[str, Any],
     source_snapshot_hash: str,
-    session_id: str | None = None,
+    session_id: str,
+    created_at: str,
 ) -> dict[str, Any]:
     assert_observation_values(values)
     stamp = observation_time_for(observation_session)
+    if str(created_at) == stamp:
+        raise PerformanceContractError("created_at must not equal observation_time")
+    require_perf_session_id(session_id, observation_session)
     return {
         "event_type": "PERFORMANCE_OBSERVED",
-        "created_at": stamp,
-        "session_id": session_id or f"FE-{observation_session.isoformat()}",
+        "created_at": str(created_at),
+        "session_id": session_id,
         "signal_date": str(signal_date),
         "symbol": str(symbol),
         "spec_id": SPEC_PERF_DAILY,

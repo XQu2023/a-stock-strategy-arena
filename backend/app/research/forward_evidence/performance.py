@@ -184,6 +184,7 @@ def performance_payload(
     source_snapshot_hash: str,
     session_id: str,
     created_at: str,
+    git_head: str = "",
 ) -> dict[str, Any]:
     assert_observation_values(values)
     stamp = observation_time_for(observation_session)
@@ -203,7 +204,7 @@ def performance_payload(
         "values": dict(values),
         "previous_event_id": None,
         "code_hash": PERF_CODE_HASH,
-        "git_head": "",
+        "git_head": str(git_head or ""),
         "status": "STAGED",
     }
 

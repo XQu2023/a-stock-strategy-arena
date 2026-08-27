@@ -8,22 +8,27 @@ from typing import Any
 from app.research.forward_evidence.atomic import atomic_write_bytes
 from app.research.forward_evidence.events import DuplicateNaturalKeyError, natural_key
 from app.research.forward_evidence.hashes import canonical_json
-from app.research.forward_evidence.paths import is_under, production_vault_root
+from app.research.forward_evidence.paths import production_vault_root
+from app.research.forward_evidence.performance_auth import (
+    ProductionPerformanceWriteBlockedError,
+    assert_perf_write_target,
+    require_explicit_production_authorization,
+)
 from app.research.forward_evidence.performance_events import (
     identity_sha256,
     normalize_perf_event,
     require_perf_session_id,
 )
-from app.research.forward_evidence.performance_paths import (
-    assert_perf_root_isolated,
-    production_performance_root,
-)
+from app.research.forward_evidence.performance_paths import production_performance_root
 
 COMMIT_NAME = "COMMIT.json"
 
-
-class ProductionPerformanceWriteBlockedError(RuntimeError):
-    """This phase must not write production PERF or FE vaults."""
+__all__ = (
+    "COMMIT_NAME",
+    "PerfCommitConflictError",
+    "PerformanceEvidenceVault",
+    "ProductionPerformanceWriteBlockedError",
+)
 
 
 class PerfCommitConflictError(RuntimeError):
@@ -35,17 +40,20 @@ def _dump(payload: dict[str, Any]) -> bytes:
 
 
 class PerformanceEvidenceVault:
-    def __init__(self, root: Path, *, fe_root: Path | None = None, repo: Path | None = None) -> None:
-        self.root = assert_perf_root_isolated(Path(root), fe_root=fe_root, repo=repo)
+    def __init__(
+        self,
+        root: Path,
+        *,
+        fe_root: Path | None = None,
+        repo: Path | None = None,
+        production_authorized: bool = False,
+        git_head: str = "",
+    ) -> None:
+        self.root = assert_perf_write_target(Path(root), fe_root=fe_root, repo=repo)
         self.fe_root = (fe_root or production_vault_root(repo=repo)).resolve()
         self.repo = repo
-        self._assert_not_production()
-
-    def _assert_not_production(self) -> None:
         if self.root == production_performance_root(repo=self.repo).resolve():
-            raise ProductionPerformanceWriteBlockedError("write to production performance vault is not authorized")
-        if self.root == production_vault_root(repo=self.repo).resolve() or is_under(self.root, production_vault_root(repo=self.repo)):
-            raise ProductionPerformanceWriteBlockedError("PERF writes must not target the Forward Evidence vault")
+            require_explicit_production_authorization(production_authorized=production_authorized)
 
     def event_path(self, event: dict[str, Any]) -> Path:
         stamp = str(event.get("signal_date") or event["created_at"])[:10]

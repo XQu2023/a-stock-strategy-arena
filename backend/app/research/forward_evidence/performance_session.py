@@ -42,11 +42,16 @@ from app.research.forward_evidence.performance_observe import (
     load_observation_snapshots,
     verify_observation_vintage,
 )
-from app.research.forward_evidence.performance_paths import production_performance_root
-from app.research.forward_evidence.performance_vault import (
+from app.research.forward_evidence.performance_auth import (
     ProductionPerformanceWriteBlockedError,
-    PerformanceEvidenceVault,
+    resolve_write_root,
 )
+from app.research.forward_evidence.performance_git_identity import (
+    IdentityReader,
+    assert_session_git_heads_consistent,
+    verify_production_code_identity,
+)
+from app.research.forward_evidence.performance_vault import PerformanceEvidenceVault
 from app.research.forward_evidence.suspend_semantics import classify_daily_suspend_coexistence
 
 CST = timezone(timedelta(hours=8))
@@ -93,6 +98,7 @@ def _lifecycle_event(
     observation_time: str,
     values: dict[str, Any],
     source_snapshot_hash: str,
+    git_head: str = "",
 ) -> dict[str, Any]:
     return normalize_perf_event(
         {
@@ -108,7 +114,7 @@ def _lifecycle_event(
             "values": values,
             "previous_event_id": None,
             "code_hash": PERF_CODE_HASH,
-            "git_head": "",
+            "git_head": str(git_head or ""),
             "status": "STAGED",
         }
     )
@@ -205,6 +211,7 @@ def _observe_one(
     source_hashes: dict[str, str],
     session_id: str,
     created_at: str,
+    git_head: str = "",
 ) -> dict[str, Any] | dict[str, str]:
     _assert_binding(signal, entry)
     entry_values = entry.get("values") or {}
@@ -274,6 +281,7 @@ def _observe_one(
         source_snapshot_hash=source_snapshot_hash,
         session_id=session_id,
         created_at=created_at,
+        git_head=git_head,
     )
     return normalize_perf_event(payload)
 
@@ -308,16 +316,28 @@ def run_performance_session(
     committed_at: str | None = None,
     calendar: TradingCalendar | None = None,
     git_head: str = "",
+    production_authorized: bool = False,
+    identity_reader: IdentityReader | None = None,
 ) -> PerfSessionResult:
     session_text = observation_session.isoformat()
     session_id = perf_session_id_for(session_text)
     require_perf_session_id(session_id, session_text)
     created = created_at or evidence_now()
     committed = committed_at or created
-    if write:
-        target = Path(perf_root) if perf_root is not None else production_performance_root()
-        if target.resolve() == production_performance_root().resolve():
-            raise ProductionPerformanceWriteBlockedError("write to production performance vault is not authorized")
+    write_root = resolve_write_root(
+        write=write,
+        production_authorized=production_authorized,
+        perf_root=perf_root,
+        session_id=session_id,
+        observation_session=session_text,
+        fe_root=Path(fe_root),
+    )
+    envelope_git_head = git_head
+    if write and production_authorized is True:
+        envelope_git_head = verify_production_code_identity(
+            caller_git_head=git_head,
+            identity_reader=identity_reader,
+        )
     try:
         context = _fe_context(Path(fe_root), session_text)
         loaded = snapshots if snapshots is not None else load_observation_snapshots(Path(fe_root), observation_session)
@@ -353,6 +373,7 @@ def run_performance_session(
                 source_hashes=source_hashes,
                 session_id=session_id,
                 created_at=created,
+                git_head=envelope_git_head,
             )
             if result.get("event_type") == "PERFORMANCE_OBSERVED":
                 observations.append(result)
@@ -394,6 +415,7 @@ def run_performance_session(
         observation_time=f"{session_text}T00:00:00+08:00",
         values={"observation_session": session_text, "session_id": session_id},
         source_snapshot_hash=source_hash,
+        git_head=envelope_git_head,
     )
 
     def _commit_bundle(obs_rows: list[dict[str, Any]], opened_event: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -408,6 +430,7 @@ def run_performance_session(
                 "performance_event_hashes": [row["content_sha256"] for row in obs_rows],
             },
             source_snapshot_hash=source_hash,
+            git_head=envelope_git_head,
         )
         payload = {
             "schema": COMMIT_SCHEMA,
@@ -430,17 +453,28 @@ def run_performance_session(
             "expected_observation_keys": expected,
             "skipped": skipped,
             "code_hash": PERF_CODE_HASH,
-            "git_head": git_head,
+            "git_head": envelope_git_head,
             "session_committed_event": lifecycle["content_sha256"],
         }
         return lifecycle, payload
 
     lifecycle_committed, commit = _commit_bundle(observations, opened)
+    if write and production_authorized is True:
+        assert_session_git_heads_consistent(
+            verified_git_head=envelope_git_head,
+            events=[opened, *observations, lifecycle_committed],
+            commit=commit,
+        )
     wrote = False
     if write:
-        if perf_root is None:
+        if write_root is None:
             raise ProductionPerformanceWriteBlockedError("perf_root is required for write")
-        vault = PerformanceEvidenceVault(Path(perf_root), fe_root=Path(fe_root))
+        vault = PerformanceEvidenceVault(
+            write_root,
+            fe_root=Path(fe_root),
+            production_authorized=production_authorized,
+            git_head=envelope_git_head,
+        )
         # FIRST_SEEN: persist then rebuild COMMIT from stored hashes so a later
         # created_at does not mint a second logical observation or COMMIT.
         opened = vault.append_event(opened)
@@ -453,6 +487,12 @@ def run_performance_session(
             *[row["content_sha256"] for row in observations],
             lifecycle_committed["content_sha256"],
         ]
+        if production_authorized is True:
+            assert_session_git_heads_consistent(
+                verified_git_head=envelope_git_head,
+                events=[opened, *observations, lifecycle_committed],
+                commit=commit,
+            )
         vault.write_commit(commit)
         wrote = True
     return PerfSessionResult(

@@ -133,6 +133,9 @@ def observe_session(
     calendar: TradingCalendar | None = None,
     perf_root: Path | None = None,
     created_at: str | None = None,
+    git_head: str = "",
+    production_authorized: bool = False,
+    identity_reader=None,
 ) -> ObserveResult:
     """Compute observations. write=True requires an isolated perf_root; never writes FE."""
     from app.research.forward_evidence.performance_session import run_performance_session
@@ -145,6 +148,9 @@ def observe_session(
         write=write,
         calendar=calendar,
         created_at=created_at,
+        git_head=git_head,
+        production_authorized=production_authorized,
+        identity_reader=identity_reader,
     )
     if result.status == "SESSION_FAIL":
         status = "NO_OBSERVATION_DAY"

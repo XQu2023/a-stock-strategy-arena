@@ -19,3 +19,7 @@ class RejectedError(PublisherError):
 
 class SnapshotConflictError(PublisherError):
     """Dated snapshot already exists with a different evidence body."""
+
+
+class ProductionPublicWriteBlockedError(PublisherError):
+    """This phase must not write production public snapshots (V0 or V1)."""

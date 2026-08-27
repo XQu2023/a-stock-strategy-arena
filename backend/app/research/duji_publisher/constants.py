@@ -8,8 +8,11 @@ from app.research.forward_evidence.constants import (
 )
 
 PUBLIC_ROOT_RELATIVE = "data/duji_public"
+PUBLIC_V1_RELATIVE = "data/duji_public/v1"
 SNAPSHOT_SCHEMA = "duji_public_snapshot.v0"
+SNAPSHOT_SCHEMA_V1 = "duji_public_snapshot.v1"
 LATEST_SCHEMA = "duji_public_latest.v0"
+LATEST_SCHEMA_V1 = "duji_public_latest.v1"
 PRACTICAL_SPEC_ID = "S9-PRACTICAL-V1"
 ENTRY_SPEC_ID = "S9-ENTRY-D1-OPEN"
 ENTRY_RULE = "D+1_OPEN"
@@ -71,6 +74,34 @@ FORBIDDEN_PUBLIC_KEYS = frozenset(
         "payoff",
         "mdd",
         "NO_ENTRY",
+    }
+)
+
+FORBIDDEN_V1_PUBLIC_KEYS = FORBIDDEN_PUBLIC_KEYS | frozenset(
+    {
+        "today_return",
+        "current_return",
+        "D0_return",
+        "D1_return",
+        "d0_return",
+        "d1_return",
+        "adj_factor",
+        "adj_close",
+        "adj_high",
+        "adj_factor_hash",
+        "return_from_entry_close",
+        "return_from_entry_high",
+        "source_snapshot_hash",
+        "daily_hash",
+        "trade_cal_hash",
+        "performance_event_hashes",
+        "skipped",
+        "git_status",
+        "parquet",
+        "source_parquet",
+        "entry_adj_open",
+        "trading_days_since_entry",
+        "observation_time",
     }
 )
 

@@ -46,8 +46,8 @@ from test_duji_publisher_v0 import (
 
 DAY3 = "2026-08-27"
 CREATED = "2026-08-28T05:20:53+08:00"
-EXPECTED_FE_FINGERPRINT = "29236b8becb59658b5da6f36b76f3d514bb81ae7f51280b7dae4a31f50d168cf"
-EXPECTED_PERF_FINGERPRINT = "24027d92569cb4629a3722680ac25d2e11ff0977ee859a3842baa22491e8f3f7"
+EXPECTED_FE_FINGERPRINT = "04c426955859399cf8bb847b098cfcf462923799c849045a1293e54c0c8f632e"
+EXPECTED_PERF_FINGERPRINT = "12980ae60edb778ec0b580452c110722c746b676eb1cf5eb9bf0e029a9f23432"
 EXPECTED_RETURNS = {
     "301588.SZ": {
         "name": "美新科技",
@@ -226,6 +226,50 @@ def test_03_wrong_signal_binding_fail_closed(tmp_path: Path) -> None:
     assert exc.value.reason == "REJECT_SOURCE_CONFLICT"
 
 
+def test_03b_same_symbol_two_signals_bind_independently(tmp_path: Path) -> None:
+    fe = tmp_path / "fe"
+    perf = tmp_path / "perf"
+    first_signal, first_entry = _seed_signal_and_entry(fe)
+    second_written = _pass_session(fe, DAY3, symbols=[(SYMBOL, NAME)])
+    second_signal = next(event for event in second_written if event["event_type"] == "SIGNAL_RECORDED")
+    later = "2026-08-28"
+    second_entry = _write_event(fe, _entry_event(DAY3, later))
+    _commit(fe, later, [_write_event(fe, _snapshot_event(later)), second_entry])
+    _report(fe, later, practical=[])
+    first_obs = _make_perf_event(
+        signal=first_signal, entry=first_entry, obs=NEXT, raw_close=29.0, raw_high=30.0, created_at=CREATED
+    )
+    _commit_perf(perf, fe, NEXT, [first_obs])
+    first_later = _make_perf_event(
+        signal=first_signal,
+        entry=first_entry,
+        obs=later,
+        raw_close=27.0,
+        raw_high=28.0,
+        created_at="2026-08-28T21:00:00+08:00",
+        trading_days_since_entry=2,
+    )
+    second_obs = _make_perf_event(
+        signal=second_signal,
+        entry=second_entry,
+        obs=later,
+        raw_close=31.0,
+        raw_high=32.0,
+        created_at="2026-08-28T21:00:00+08:00",
+    )
+    _commit_perf(perf, fe, later, [first_later, second_obs])
+    snapshot = _snapshot_v1(fe, perf, later)
+    by_id = {row["signal_id"]: row for row in snapshot["signals"]}
+    assert by_id[first_signal["content_sha256"]]["performance"]["return_from_entry"] == first_later["values"][
+        "return_from_entry_close"
+    ]
+    assert by_id[second_signal["content_sha256"]]["performance"]["return_from_entry"] == second_obs["values"][
+        "return_from_entry_close"
+    ]
+    assert by_id[first_signal["content_sha256"]]["evidence_status"] == "PERFORMANCE_OBSERVED"
+    assert by_id[second_signal["content_sha256"]]["evidence_status"] == "PERFORMANCE_OBSERVED"
+
+
 def test_04_wrong_entry_binding_fail_closed(tmp_path: Path) -> None:
     fe = tmp_path / "fe"
     perf = tmp_path / "perf"
@@ -256,9 +300,11 @@ def test_05_as_of_and_06_no_future_leakage(tmp_path: Path) -> None:
     day_snapshot = _snapshot_v1(fe, perf, DAY)
     assert len(day_snapshot["signals"]) == 1
     assert "performance" not in day_snapshot["signals"][0]
+    assert day_snapshot["signals"][0]["evidence_status"] != "PERFORMANCE_OBSERVED"
     assert day_snapshot["today_signal_ids"] == [signal["content_sha256"]]
     next_snapshot = _snapshot_v1(fe, perf, NEXT)
     assert "performance" in next_snapshot["signals"][0]
+    assert next_snapshot["signals"][0]["evidence_status"] == "PERFORMANCE_OBSERVED"
     assert next_snapshot["today_signal_ids"] == []
 
 
@@ -406,7 +452,7 @@ def test_14_entry_preserved(tmp_path: Path) -> None:
     assert row["entry"]["raw_open"] == 28.24
     assert row["entry"]["adj_open"] == 28.717255999999995
     assert row["entry"]["entry_event_id"] == entry["content_sha256"]
-    assert row["evidence_status"] == "D1_RECORDED"
+    assert row["evidence_status"] == "PERFORMANCE_OBSERVED"
 
 
 def test_15_today_signal_ids_unchanged(tmp_path: Path) -> None:
@@ -567,9 +613,10 @@ def test_real_2026_08_26_dry_run_and_08_25_no_future_leak() -> None:
     before_perf = vault_fingerprint(perf)
     before_public = vault_fingerprint(public)
     assert before_fe["fingerprint"] == EXPECTED_FE_FINGERPRINT
-    assert before_fe["file_count"] == 39
+    assert before_fe["file_count"] == 94
     assert before_perf["fingerprint"] == EXPECTED_PERF_FINGERPRINT
-    assert before_perf["file_count"] == 7
+    assert before_perf["file_count"] == 42
+    assert before_perf["performance_observed_files"] == 27
 
     snap_26 = build_as_of_snapshot_v1(vault_root=fe, perf_root=perf, as_of_session=NEXT)
     snap_25 = build_as_of_snapshot_v1(vault_root=fe, perf_root=perf, as_of_session=DAY)
@@ -591,6 +638,7 @@ def test_real_2026_08_26_dry_run_and_08_25_no_future_leak() -> None:
         assert row["name"] == expected["name"]
         assert row["entry"]["status"] == "D1_RECORDED"
         assert row["signal_date"] == DAY
+        assert row["evidence_status"] == "PERFORMANCE_OBSERVED"
         assert perf_obj["as_of_session"] == NEXT
         assert perf_obj["return_from_entry"] == expected["return_from_entry"]
         assert perf_obj["peak_return_from_entry"] == expected["peak_return_from_entry"]
@@ -610,6 +658,7 @@ def test_real_2026_08_26_dry_run_and_08_25_no_future_leak() -> None:
     for row in snap_25["signals"]:
         assert row["signal_date"] == DAY
         assert "performance" not in row
+        assert row["evidence_status"] != "PERFORMANCE_OBSERVED"
 
     leaked = _walk_keys(snap_26) & FORBIDDEN_V1_PUBLIC_KEYS
     assert not leaked
@@ -622,4 +671,57 @@ def test_real_2026_08_26_dry_run_and_08_25_no_future_leak() -> None:
     assert vault_fingerprint(fe) == before_fe
     assert vault_fingerprint(perf) == before_perf
     assert vault_fingerprint(public) == before_public
-    assert not production_public_v1_root().exists()
+    assert not (production_public_v1_root() / "snapshots" / "2026-09-01.json").exists()
+
+
+AS_OF_0901 = "2026-09-01"
+ZHONGJI_SYMBOL = "605305.SH"
+REQUIRED_HISTORY = (
+    ("2026-08-25", "301588.SZ", "美新科技"),
+    ("2026-08-25", "600363.SH", "联创光电"),
+    ("2026-08-25", "688041.SH", "海光信息"),
+    ("2026-08-25", "603092.SH", "德力佳"),
+    ("2026-08-27", "688093.SH", "世华科技"),
+    ("2026-08-28", "603226.SH", "菲林格尔"),
+    ("2026-08-28", "688093.SH", "世华科技"),
+)
+
+
+def test_real_2026_09_01_history_observed_zhongji_pending() -> None:
+    fe = production_vault_root()
+    perf = production_performance_root()
+    snap = build_as_of_snapshot_v1(vault_root=fe, perf_root=perf, as_of_session=AS_OF_0901)
+    accepted = [
+        event
+        for event in accepted_performance_events(perf, through_observation_session=AS_OF_0901)
+        if event.get("event_type") == "PERFORMANCE_OBSERVED"
+    ]
+    by_key = {(row["signal_date"], row["symbol"]): row for row in snap["signals"]}
+    zhongji = next(row for row in snap["signals"] if row["symbol"] == ZHONGJI_SYMBOL)
+    assert zhongji["signal_date"] == AS_OF_0901
+    assert zhongji["entry"]["status"] == "D1_PENDING"
+    assert "performance" not in zhongji
+    assert zhongji["evidence_status"] != "PERFORMANCE_OBSERVED"
+    assert not any(event.get("symbol") == ZHONGJI_SYMBOL for event in accepted)
+    history = [row for row in snap["signals"] if row["signal_id"] != zhongji["signal_id"]]
+    assert len(history) == 7
+    for signal_date, symbol, name in REQUIRED_HISTORY:
+        row = by_key[(signal_date, symbol)]
+        assert row["name"] == name
+        assert row["entry"]["status"] == "D1_RECORDED"
+        assert row["evidence_status"] == "PERFORMANCE_OBSERVED"
+        matching = [
+            event
+            for event in accepted
+            if event.get("symbol") == symbol
+            and str((event.get("values") or {}).get("signal_event_id") or "") == row["signal_id"]
+        ]
+        latest = max(matching, key=lambda event: str((event.get("values") or {}).get("observation_session") or ""))
+        values = latest["values"]
+        recomputed = values["adj_close"] / values["entry_adj_open"] - 1
+        assert row["performance"]["return_from_entry"] == values["return_from_entry_close"] == recomputed
+        assert row["performance"]["as_of_session"] == AS_OF_0901
+        assert str(values["observation_session"]) <= AS_OF_0901
+    snap_26 = build_as_of_snapshot_v1(vault_root=fe, perf_root=perf, as_of_session=NEXT)
+    for row in snap_26["signals"]:
+        assert row["performance"]["return_from_entry"] == EXPECTED_RETURNS[row["symbol"]]["return_from_entry"]

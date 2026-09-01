@@ -30,14 +30,27 @@ def _fail_binding(message: str, **details: Any) -> None:
     raise RejectedError("REJECT_SOURCE_CONFLICT", message, **details)
 
 
+def public_signal_ids_by_symbol(signals: list[dict[str, Any]]) -> dict[str, set[str]]:
+    mapping: dict[str, set[str]] = {}
+    for row in signals:
+        symbol = str(row.get("symbol") or "")
+        signal_id = str(row.get("signal_id") or "")
+        if not symbol or not signal_id:
+            continue
+        mapping.setdefault(symbol, set()).add(signal_id)
+    return mapping
+
+
 def observations_for_public_signal(
     row: dict[str, Any],
     accepted: list[dict[str, Any]],
     *,
     as_of_session: str,
+    signal_ids_by_symbol: dict[str, set[str]] | None = None,
 ) -> list[dict[str, Any]]:
     signal_id = str(row.get("signal_id") or "")
     symbol = str(row.get("symbol") or "")
+    allowed = (signal_ids_by_symbol or {}).get(symbol) or {signal_id}
     related: list[dict[str, Any]] = []
     for event in accepted:
         if event.get("event_type") != "PERFORMANCE_OBSERVED":
@@ -48,14 +61,14 @@ def observations_for_public_signal(
             continue
         event_symbol = str(event.get("symbol") or "")
         event_signal = str(values.get("signal_event_id") or "")
-        if event_symbol == symbol and event_signal != signal_id:
-            _fail_binding(
-                "performance signal_event_id does not match public SIGNAL",
-                symbol=symbol,
-                signal_id=signal_id,
-                performance_signal_event_id=event_signal,
-            )
         if event_signal != signal_id:
+            if event_symbol == symbol and event_signal not in allowed:
+                _fail_binding(
+                    "performance signal_event_id does not match public SIGNAL",
+                    symbol=symbol,
+                    signal_id=signal_id,
+                    performance_signal_event_id=event_signal,
+                )
             continue
         related.append(event)
     return related
@@ -66,8 +79,14 @@ def public_performance_for_signal(
     accepted: list[dict[str, Any]],
     *,
     as_of_session: str,
+    signal_ids_by_symbol: dict[str, set[str]] | None = None,
 ) -> dict[str, Any] | None:
-    related = observations_for_public_signal(row, accepted, as_of_session=as_of_session)
+    related = observations_for_public_signal(
+        row,
+        accepted,
+        as_of_session=as_of_session,
+        signal_ids_by_symbol=signal_ids_by_symbol,
+    )
     if not related:
         return None
 

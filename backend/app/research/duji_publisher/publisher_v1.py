@@ -13,7 +13,10 @@ from app.research.duji_publisher.paths import (
     assert_not_production_public_write,
     assert_output_separate_from_vault,
 )
-from app.research.duji_publisher.performance_map import public_performance_for_signal
+from app.research.duji_publisher.performance_map import (
+    public_performance_for_signal,
+    public_signal_ids_by_symbol,
+)
 from app.research.duji_publisher.publisher import build_as_of_snapshot, session_dates, write_dated_snapshot
 from app.research.duji_publisher.reader import load_commits
 from app.research.forward_evidence.atomic import atomic_write_bytes
@@ -83,6 +86,7 @@ def build_as_of_snapshot_v1(
 ) -> dict[str, Any]:
     v0 = build_as_of_snapshot(vault_root=vault_root, as_of_session=as_of_session)
     accepted = accepted_performance_events(perf_root, through_observation_session=as_of_session)
+    ids_by_symbol = public_signal_ids_by_symbol(v0["signals"])
     signals: list[dict[str, Any]] = []
     for row in v0["signals"]:
         public_row = _copy_signal(row)
@@ -90,9 +94,11 @@ def build_as_of_snapshot_v1(
             public_row,
             accepted,
             as_of_session=as_of_session,
+            signal_ids_by_symbol=ids_by_symbol,
         )
         if performance is not None:
             public_row["performance"] = performance
+            public_row["evidence_status"] = "PERFORMANCE_OBSERVED"
         signals.append(public_row)
     return build_snapshot_v1(
         as_of_session=v0["as_of_session"],
@@ -152,3 +158,43 @@ def publish_v1(
         "snapshots": snapshots,
         "writes": writes,
     }
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    import json
+    import sys
+
+    parser = argparse.ArgumentParser(description="Duji Publisher V1 (isolated write only)")
+    parser.add_argument("--as-of", dest="as_of", default=None, help="single session date YYYY-MM-DD")
+    parser.add_argument("--write", action="store_true")
+    parser.add_argument("--output-root", dest="output_root", default=None, help="isolated output root")
+    args = parser.parse_args(argv)
+    try:
+        result = publish_v1(
+            as_of_session=args.as_of,
+            write=bool(args.write),
+            output_root=Path(args.output_root) if args.output_root else None,
+        )
+    except (ProductionPublicWriteBlockedError, PublisherError) as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        return 1
+    latest = result["snapshots"][-1] if result["snapshots"] else {}
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "write": result["write"],
+                "as_of": [row["as_of_session"] for row in result["snapshots"]],
+                "snapshot_id": latest.get("snapshot_id"),
+                "writes": result["writes"],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

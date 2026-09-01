@@ -40,14 +40,21 @@ CLEAN_IDENTITY = FixedGitIdentity(head=VERIFIED_HEAD)
 def test_01_write_true_without_authorization_blocked(tmp_path: Path) -> None:
     fe = tmp_path / "fe"
     seeded = _seed_observation_day(fe)
+    prod = production_performance_root()
+    before = vault_fingerprint(prod) if prod.exists() else None
     with pytest.raises(ProductionPerformanceWriteBlockedError):
         _run(fe, seeded["snaps"], write=True)
-    assert not production_performance_root().exists()
+    if before is None:
+        assert not prod.exists()
+    else:
+        assert vault_fingerprint(prod) == before
 
 
 def test_02_authorization_false_blocked(tmp_path: Path) -> None:
     fe = tmp_path / "fe"
     seeded = _seed_observation_day(fe)
+    prod = production_performance_root()
+    before = vault_fingerprint(prod) if prod.exists() else None
     with pytest.raises(ProductionPerformanceWriteBlockedError):
         _run(
             fe,
@@ -57,7 +64,10 @@ def test_02_authorization_false_blocked(tmp_path: Path) -> None:
             production_authorized=False,
             git_head=AUTH_HEAD,
         )
-    assert not production_performance_root().exists()
+    if before is None:
+        assert not prod.exists()
+    else:
+        assert vault_fingerprint(prod) == before
 
 
 def test_03_missing_git_head_blocked(tmp_path: Path) -> None:

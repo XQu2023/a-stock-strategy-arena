@@ -2,13 +2,19 @@
 
 Read-only. Never recomputes returns. Never writes the PERF vault.
 Peak is derived for the snapshot only.
+Observation path is derived from accepted PERF events plus the A-share
+trading calendar. Horizons are trading sessions after signal date T:
+d1=offset(T,1), d2=offset(T,2), d3=offset(T,3), d5=offset(T,5).
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from app.research.duji_publisher.errors import RejectedError
+from app.research.forward_evidence.calendar_index import TradingCalendar
 from app.research.forward_evidence.constants import SPEC_PERF_DAILY
+from app.research.forward_evidence.dates import parse_ymd
 from app.research.forward_evidence.performance import peak_from_observations
 
 PUBLIC_PERFORMANCE_KEYS = (
@@ -18,7 +24,11 @@ PUBLIC_PERFORMANCE_KEYS = (
     "return_from_entry",
     "peak_return_from_entry",
     "peak_session",
+    "observation_path",
 )
+
+# Signal-date D+n → PERF trading_days_since_entry. Entry is D+1 (tds=0).
+_PATH_HORIZONS = (("d2", 2, 1), ("d3", 3, 2), ("d5", 5, 4))
 
 
 def _values(event: dict[str, Any]) -> dict[str, Any]:
@@ -74,12 +84,122 @@ def observations_for_public_signal(
     return related
 
 
+def load_publisher_calendar(vault_root: Path | None) -> TradingCalendar | None:
+    if vault_root is None:
+        return None
+    path = Path(vault_root) / "raw" / "trade_cal.parquet"
+    if not path.is_file():
+        return None
+    try:
+        import polars as pl
+    except ImportError:
+        return None
+    frame = pl.read_parquet(path)
+    rows = frame.to_dicts()
+    if not rows:
+        return None
+    return TradingCalendar(rows)
+
+
+def _session_text(value: object) -> str:
+    parsed = parse_ymd(value)
+    if parsed is not None:
+        return parsed.isoformat()
+    text = str(value or "").strip()
+    return text[:10] if len(text) >= 10 else text
+
+
+def _events_by_tds(related: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    out: dict[int, dict[str, Any]] = {}
+    for event in related:
+        values = _values(event)
+        tds = values.get("trading_days_since_entry")
+        if isinstance(tds, int) and tds not in out:
+            out[tds] = event
+    return out
+
+
+def _pending_node() -> dict[str, Any]:
+    return {"status": "pending"}
+
+
+def _horizon_session(calendar: TradingCalendar | None, signal_date: object, n: int) -> str | None:
+    if calendar is None:
+        return None
+    day = parse_ymd(signal_date)
+    if day is None:
+        return None
+    got = calendar.offset(day, n)
+    return got.isoformat() if got is not None else None
+
+
+def observation_path_for_signal(
+    row: dict[str, Any],
+    related: list[dict[str, Any]],
+    *,
+    as_of_session: str,
+    calendar: TradingCalendar | None = None,
+) -> dict[str, Any]:
+    entry = row.get("entry") if isinstance(row.get("entry"), dict) else {}
+    as_of = parse_ymd(as_of_session)
+    by_tds = _events_by_tds(related)
+    signal_date = row.get("signal_date")
+
+    d1: dict[str, Any] = _pending_node()
+    if entry.get("status") == "D1_RECORDED" and isinstance(entry.get("raw_open"), (int, float)):
+        d1 = {
+            "status": "observed",
+            "session": _session_text(entry.get("entry_session")),
+            "raw_open": entry["raw_open"],
+        }
+
+    path: dict[str, Any] = {"d1": d1}
+    later_tds = set(by_tds)
+    for key, horizon_n, tds in _PATH_HORIZONS:
+        event = by_tds.get(tds)
+        expected = _horizon_session(calendar, signal_date, horizon_n)
+        expected_day = parse_ymd(expected) if expected else None
+        if event is not None:
+            values = _values(event)
+            path[key] = {
+                "status": "observed",
+                "session": _session_text(values.get("observation_session")),
+                "return_from_entry": values["return_from_entry_close"],
+            }
+            continue
+        mature = False
+        if expected_day is not None and as_of is not None and expected_day <= as_of:
+            mature = True
+        elif expected_day is None and any(item > tds for item in later_tds):
+            mature = True
+        if mature:
+            node: dict[str, Any] = {"status": "unavailable"}
+            if expected:
+                node["session"] = expected
+            path[key] = node
+        else:
+            path[key] = _pending_node()
+
+    current: dict[str, Any] = _pending_node()
+    if related:
+        latest = max(related, key=lambda event: _session_text(_values(event).get("observation_session")))
+        values = _values(latest)
+        current = {
+            "status": "observed",
+            "session": _session_text(values.get("observation_session")),
+            "return_from_entry": values["return_from_entry_close"],
+        }
+    path["current"] = current
+    return path
+
+
 def public_performance_for_signal(
     row: dict[str, Any],
     accepted: list[dict[str, Any]],
     *,
     as_of_session: str,
     signal_ids_by_symbol: dict[str, set[str]] | None = None,
+    calendar: TradingCalendar | None = None,
 ) -> dict[str, Any] | None:
     related = observations_for_public_signal(
         row,
@@ -149,4 +269,10 @@ def public_performance_for_signal(
         "return_from_entry": close_values["return_from_entry_close"],
         "peak_return_from_entry": peak["peak_return_from_entry"],
         "peak_session": peak["peak_session"],
+        "observation_path": observation_path_for_signal(
+            row,
+            related,
+            as_of_session=as_of_session,
+            calendar=calendar,
+        ),
     }

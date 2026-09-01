@@ -14,6 +14,7 @@ from app.research.duji_publisher.paths import (
     assert_output_separate_from_vault,
 )
 from app.research.duji_publisher.performance_map import (
+    load_publisher_calendar,
     public_performance_for_signal,
     public_signal_ids_by_symbol,
 )
@@ -87,6 +88,7 @@ def build_as_of_snapshot_v1(
     v0 = build_as_of_snapshot(vault_root=vault_root, as_of_session=as_of_session)
     accepted = accepted_performance_events(perf_root, through_observation_session=as_of_session)
     ids_by_symbol = public_signal_ids_by_symbol(v0["signals"])
+    calendar = load_publisher_calendar(vault_root)
     signals: list[dict[str, Any]] = []
     for row in v0["signals"]:
         public_row = _copy_signal(row)
@@ -95,6 +97,7 @@ def build_as_of_snapshot_v1(
             accepted,
             as_of_session=as_of_session,
             signal_ids_by_symbol=ids_by_symbol,
+            calendar=calendar,
         )
         if performance is not None:
             public_row["performance"] = performance

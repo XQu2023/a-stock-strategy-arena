@@ -188,7 +188,14 @@ def test_01_acceptance_maps_committed_performance(tmp_path: Path) -> None:
         "return_from_entry",
         "peak_return_from_entry",
         "peak_session",
+        "observation_path",
     }
+    assert perf_obj["observation_path"]["d1"]["status"] == "observed"
+    assert perf_obj["observation_path"]["d1"]["raw_open"] == entry["values"]["raw_open"]
+    assert "return_from_entry" not in perf_obj["observation_path"]["d1"]
+    assert perf_obj["observation_path"]["d2"]["status"] == "pending"
+    assert perf_obj["observation_path"]["current"]["status"] == "observed"
+    assert perf_obj["observation_path"]["current"]["return_from_entry"] == event["values"]["return_from_entry_close"]
     assert perf_obj["as_of_session"] == NEXT
     assert perf_obj["return_from_entry"] == event["values"]["return_from_entry_close"]
     assert perf_obj["close"] == event["values"]["raw_close"]
@@ -517,6 +524,9 @@ def test_17_forbidden_fields_absent(tmp_path: Path) -> None:
     assert "current_return" not in blob
     assert "D0_return" not in blob
     assert "D1_return" not in blob
+    lowered = blob.lower()
+    for needle in ("d+3", "d+5", "d+10", "d+20"):
+        assert needle not in lowered
     assert "internal-skip-must-not-leak" not in blob
     assert "performance_event_hashes" not in blob
     assert SPEC_PERF_DAILY not in blob
@@ -722,6 +732,96 @@ def test_real_2026_09_01_history_observed_zhongji_pending() -> None:
         assert row["performance"]["return_from_entry"] == values["return_from_entry_close"] == recomputed
         assert row["performance"]["as_of_session"] == AS_OF_0901
         assert str(values["observation_session"]) <= AS_OF_0901
+        path = row["performance"]["observation_path"]
+        assert path["d1"]["status"] == "observed"
+        assert path["d1"]["raw_open"] == row["entry"]["raw_open"]
+        assert "return_from_entry" not in path["d1"]
+        assert path["current"]["status"] == "observed"
+        assert path["current"]["return_from_entry"] == values["return_from_entry_close"]
+        assert path["current"]["session"] <= AS_OF_0901
+        for node in (path["d2"], path["d3"], path["d5"]):
+            if node["status"] == "observed":
+                assert node["session"] <= AS_OF_0901
+                assert isinstance(node["return_from_entry"], float)
+            elif node["status"] == "pending":
+                assert "return_from_entry" not in node
+            else:
+                assert node["status"] == "unavailable"
+                assert "return_from_entry" not in node
     snap_26 = build_as_of_snapshot_v1(vault_root=fe, perf_root=perf, as_of_session=NEXT)
     for row in snap_26["signals"]:
         assert row["performance"]["return_from_entry"] == EXPECTED_RETURNS[row["symbol"]]["return_from_entry"]
+
+
+def test_observation_path_trading_sessions_gap_and_no_forward_fill(tmp_path: Path) -> None:
+    from app.research.forward_evidence.calendar_index import TradingCalendar
+
+    fe = tmp_path / "fe"
+    perf = tmp_path / "perf"
+    signal, entry = _seed_signal_and_entry(fe)
+    _fe_day(fe, DAY3)
+    _fe_day(fe, "2026-08-28")
+    first = _make_perf_event(
+        signal=signal, entry=entry, obs=NEXT, raw_close=29.0, raw_high=30.0, created_at=CREATED, trading_days_since_entry=0
+    )
+    later = _make_perf_event(
+        signal=signal,
+        entry=entry,
+        obs="2026-08-28",
+        raw_close=27.0,
+        raw_high=28.0,
+        created_at="2026-08-28T21:00:00+08:00",
+        trading_days_since_entry=2,
+    )
+    related = _commit_perf(perf, fe, NEXT, [first]) + _commit_perf(perf, fe, "2026-08-28", [later])
+    calendar = TradingCalendar(
+        [
+            {"cal_date": "20260825", "is_open": 1},
+            {"cal_date": "20260826", "is_open": 1},
+            {"cal_date": "20260827", "is_open": 1},
+            {"cal_date": "20260828", "is_open": 1},
+            {"cal_date": "20260831", "is_open": 1},
+        ]
+    )
+    from app.research.duji_publisher.performance_map import observation_path_for_signal
+
+    row = {
+        "signal_date": DAY,
+        "signal_id": signal["content_sha256"],
+        "symbol": SYMBOL,
+        "entry": {
+            "status": "D1_RECORDED",
+            "entry_session": NEXT,
+            "raw_open": 28.24,
+            "entry_event_id": entry["content_sha256"],
+        },
+    }
+    path = observation_path_for_signal(row, related, as_of_session="2026-08-28", calendar=calendar)
+    assert path["d1"]["session"] == NEXT
+    assert path["d1"]["raw_open"] == 28.24
+    assert path["d2"]["status"] == "unavailable"
+    assert path["d2"]["session"] == DAY3
+    assert "return_from_entry" not in path["d2"]
+    assert path["d3"]["status"] == "observed"
+    assert path["d3"]["session"] == "2026-08-28"
+    assert path["d3"]["return_from_entry"] == later["values"]["return_from_entry_close"]
+    assert path["d5"]["status"] == "pending"
+    assert "session" not in path["d5"]
+    assert path["current"]["session"] == "2026-08-28"
+    assert path["current"]["return_from_entry"] == later["values"]["return_from_entry_close"]
+
+
+def test_observation_path_public_json_has_no_plus_horizon_tokens(tmp_path: Path) -> None:
+    fe = tmp_path / "fe"
+    perf = tmp_path / "perf"
+    signal, entry = _seed_signal_and_entry(fe)
+    event = _make_perf_event(
+        signal=signal, entry=entry, obs=NEXT, raw_close=29.0, raw_high=30.0, created_at=CREATED
+    )
+    _commit_perf(perf, fe, NEXT, [event])
+    snapshot = _snapshot_v1(fe, perf, NEXT)
+    blob = json.dumps(snapshot).lower()
+    for needle in ("d+3", "d+5", "d+10", "d+20"):
+        assert needle not in blob
+    path = snapshot["signals"][0]["performance"]["observation_path"]
+    assert set(path) == {"d1", "d2", "d3", "d5", "current"}

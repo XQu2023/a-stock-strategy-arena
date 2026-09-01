@@ -157,8 +157,9 @@ def test_s9_practical_and_accepted_sessions_unchanged() -> None:
         "2026-08-26": "c5b48e2f4cba2a3321e6fec7cc65ff135921141e42770dc6095acf43de78cab8",
         "2026-08-27": "f3c77bed3e12eb1252ebf2d5351553ef7369ec7126d8fc16081dde5aa823277e",
         "2026-08-28": "84889e295990bc3f7e776aceb0be316c52f5c83fce4eca38868a156aaff4d62d",
+        "2026-08-31": "8002c040934aacacc9be0f98f2b5e3f3f6e522b00acf9ec9d0eeaa040044d3a1",
     }
     for day, expected in commits.items():
         path = root / "data" / "forward_evidence" / "sessions" / day / f"FE-{day}" / "COMMIT.json"
         assert hashlib.sha256(path.read_bytes()).hexdigest() == expected
-    assert not (root / "data" / "forward_evidence" / "sessions" / "2026-09-01").exists()
+    assert not (root / "data" / "forward_evidence" / "sessions" / "2026-09-02").exists()

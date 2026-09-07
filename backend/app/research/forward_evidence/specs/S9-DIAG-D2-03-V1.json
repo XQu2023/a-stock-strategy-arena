@@ -1,0 +1,52 @@
+{
+  "spec_id": "S9-DIAG-D2-03-V1",
+  "human_name": "S9 D+3 close versus known path high (identification only)",
+  "origin_feature_id": "FEAT-D2-03",
+  "family": "PRICE_RECOVERY_QUALITY",
+  "decision_day": 3,
+  "source_code": "close_vs_known_high",
+  "exact_formula": "Signal date T is the S9 signal session. D+1, D+2, D+3 are the next three A-share trading sessions after T. diagnostic_value = adj_close(D+3) / running_max(adj_high on D+1..D+3) - 1, where running_max skips non-finite highs. Defined only when the peak is finite and > 0. Earliest legal compute time = D+3 close. Identification only; not an exit rule.",
+  "required_inputs": [
+    "adj_close",
+    "adj_high",
+    "path_D+1_through_D+3"
+  ],
+  "decision_timestamp": "D+3 close (third A-share trading session after signal date T)",
+  "discovery_cutoff": "2026-08-18",
+  "no_future_predictors": true,
+  "expected_direction": "more negative close-vs-known-high → more early exhaustion",
+  "higher_means_more_early": false,
+  "pit_justification": "Running high uses only bars through D+3.",
+  "research_origin": {
+    "day2_run_id": "AR-S9X-V2-20260823-000002",
+    "day3_run_id": "AR-S9X-V2-20260823-000003",
+    "day2_registry_module": "app.research.autonomous.day2_registry",
+    "day2_compute_module": "app.research.autonomous.day2_engine.compute_feature"
+  },
+  "day2_evidence_summary": {
+    "run_id": "AR-S9X-V2-20260823-000002",
+    "status": "DIAGNOSTIC_SURVIVED",
+    "q1_early_rate": 0.169,
+    "q5_early_rate": 0.1005,
+    "q5_minus_q1": -0.0685,
+    "monotonicity": -0.7,
+    "temporal_stability": "3/3 blocks same sign",
+    "note": "More negative close-vs-known-high historically associated with more early exhaustion."
+  },
+  "day3_limitation": {
+    "run_id": "AR-S9X-V2-20260823-000003",
+    "independence": "STRICT_CONFIRMATION_NOT_AVAILABLE",
+    "evidence_grade": "PSEUDO_CONFIRMATION",
+    "day3_status": "CONFIRMED_DIAGNOSTIC",
+    "note": "Later-period numerical gate held with shrinkage 12.5% but 2024-2026 was already seen in Day 2. Not an independent holdout. Not an exit rule."
+  },
+  "pseudo_confirmation_status": "PSEUDO_CONFIRMATION_ONLY",
+  "status": "FROZEN_DIAGNOSTIC_NOT_AN_EXIT",
+  "not_an_exit": true,
+  "identification_only": true,
+  "freeze_timestamp": "2026-08-23T14:52:00+00:00",
+  "source_registry_hash": "bb6e8371c6a39fc015409d9963a6801dbeb8026aec3c80c745e5ecc42e23f72b",
+  "source_registry_row_hash": "14d9562c0bd95c306e5fca489c54ea499e8f015143d15f5d4f0fe64258f9ef8a",
+  "source_compute_feature_hash": "5c9e4cae212ddada2225b01b131b3c6f885db7813f2a66a0f314998810f2bd39",
+  "spec_hash": "1dcf921c6e0f3918e14559cbe55a4e00cf7108c4d499a1d21cec42bbd56bbfee"
+}

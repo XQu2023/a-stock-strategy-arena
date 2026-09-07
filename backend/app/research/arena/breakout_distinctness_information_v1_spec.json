@@ -1,0 +1,70 @@
+{
+  "study_id": "breakout_distinctness_information_v1",
+  "phase": "4.3",
+  "not_trading_arena_v3": true,
+  "parameter_search": "forbidden",
+  "portfolio_simulation": "forbidden",
+  "cash_timing_rule": "forbidden",
+  "s9_mutation": "forbidden",
+  "s1_reopen": "forbidden",
+  "s9_plus_c_combo": "forbidden",
+  "liquidity_cut_search": "forbidden",
+  "window_search": "forbidden",
+  "breakout_pct_search": "forbidden",
+  "compression_percentile_search": "forbidden",
+  "volume_confirmation_search": "forbidden",
+  "nav_optimization": "forbidden",
+  "required_head": "97bd52d3d03486aa9b174a25f8b3fabdcf9d2cb6",
+  "selection_arena_v1_sha256": "96ee738e43886dd79199b15bc6c966022f8ce53b615726d5115d15cfb77c1cb2",
+  "s9_signals_frozen": 28140,
+  "classification_d_s1_frozen": true,
+  "cash_engine_phase_41": "NO",
+  "trend_persistence_phase_42": "NO_TREND_PERSISTENCE",
+  "universe": {
+    "same_as_phase_42": true,
+    "base": "pit_eligible_a_share",
+    "exclude_bj": true,
+    "later_delisted_retained": true,
+    "liquidity_feature": "amount_rank_eligible_d",
+    "extreme_low_liquidity": "L1_low_amount_rank_lt_0.20"
+  },
+  "primary": {
+    "id": "coil20_over_range60_bottom20_and_close_gt_prior_high20",
+    "compression": "prior_high_low_range20_over_range60_rank_le_0.20",
+    "break": "close_gt_prior_high20_excluding_d",
+    "coil_window": 20,
+    "base_window": 60,
+    "compression_rank_max": 0.20
+  },
+  "corroboration": {
+    "id": "coil20_over_range60_bottom20_and_close_gt_prior_high60",
+    "compression": "same_as_primary",
+    "break": "close_gt_prior_high60_excluding_d",
+    "not_used_for_classification": true
+  },
+  "groups": ["C1", "BOC", "MATCHED"],
+  "match_features": ["rank_ret20", "rank_ret60", "rank_ret120", "rank_circ_mv_eligible", "rank_amount_eligible"],
+  "windows": {
+    "FULL": {"start": "2017-01-01", "end": "2026-08-18"},
+    "Y2022_BEAR": {"start": "2022-01-01", "end": "2022-12-31"},
+    "DRAW": {"start": "2022-01-17", "end": "2023-10-23"},
+    "POST": {"start": "2023-10-24", "end": "2026-08-18"}
+  },
+  "families": [
+    "DISTINCT_STABLE_BREAKOUT",
+    "REAL_BUT_REGIME_DEPENDENT",
+    "RIGHT_TAIL_DEPENDENT",
+    "COLLAPSES_INTO_TREND",
+    "NO_BREAKOUT_EDGE",
+    "CONTAMINATED_OR_INVALID"
+  ],
+  "evidence_rules": {
+    "incr_gap_min": 0.005,
+    "year_share_min": 0.5,
+    "min_year_n": 200,
+    "min_nov_n": 10,
+    "min_draw_n": 500
+  },
+  "attribution_frozen_before_returns": true,
+  "classification_uses_primary_only": true
+}

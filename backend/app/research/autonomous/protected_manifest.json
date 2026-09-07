@@ -1,0 +1,343 @@
+{
+  "manifest_id": "s9_autonomous_research_v1_protected",
+  "phase": "PHASE_1",
+  "protection": "filesystem_not_git_status",
+  "covers_untracked": true,
+  "research_cutoff": "2026-08-18",
+  "artifact_count": 37,
+  "artifacts": [
+    {
+      "id": "s9_entry_spec",
+      "layer": "s9_entry",
+      "path": "backend/app/research/arena/selection_arena_v1_spec.json",
+      "sha256": "96ee738e43886dd79199b15bc6c966022f8ce53b615726d5115d15cfb77c1cb2",
+      "bytes": 4004,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "s9_entry_engine",
+      "layer": "s9_entry",
+      "path": "backend/app/research/arena/selection_engines.py",
+      "sha256": "89bc43d14d6a89a248a595a9e56909c7c6ca5a147bf6837e29d8d3367fa338bf",
+      "bytes": 5808,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "s9_entry_spec_module",
+      "layer": "s9_entry",
+      "path": "backend/app/research/arena/selection_spec.py",
+      "sha256": "a257b3ce5c47396231381cf8b347390e55efe33131ca6dc8e8406324c11254e4",
+      "bytes": 2889,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "s9_entry_features",
+      "layer": "s9_entry",
+      "path": "backend/app/research/arena/selection_features.py",
+      "sha256": "7bbb8132dcc3a8e17acb55ba93e1ec215e8ed126828424a4f7647b569cbc1e90",
+      "bytes": 8006,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "s9_identity_trading_v2",
+      "layer": "s9_identity",
+      "path": "backend/app/research/arena/trading_spec_v2.py",
+      "sha256": "c7d3005f0e7eb8a02ae3d56dc792047982e2002f8db4f6c51e1e2572b5d6d151",
+      "bytes": 6919,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "pit_dataview",
+      "layer": "pit",
+      "path": "backend/app/research/pit.py",
+      "sha256": "e862c21191b83a1fcfd673ea4c6513f81a7364eac9854c27da78a7c22eeb3f17",
+      "bytes": 8262,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "pit_validation",
+      "layer": "pit",
+      "path": "backend/app/research/tushare/pit_validation.py",
+      "sha256": "1e0428639d55c6fe8b29fc2510263b62e00b1cfafab0ca0dbd7afeb48e1a9acc",
+      "bytes": 16864,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "pit_universe",
+      "layer": "pit",
+      "path": "backend/app/research/universe.py",
+      "sha256": "3abefd7b7f640373f99a9740bfac7a12b0280d18a0a3c04aff487f02e5799840",
+      "bytes": 15371,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "leakage_exitability_spec",
+      "layer": "leakage",
+      "path": "backend/app/research/arena/exitability_spec.py",
+      "sha256": "9fba7504a6d3cbbc263a6ee33ae0168aacb02a2ee4a9af3468a5b869755d49ae",
+      "bytes": 5035,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "leakage_exitability_study_spec",
+      "layer": "leakage",
+      "path": "backend/app/research/arena/exitability_risk_study_v1_spec.json",
+      "sha256": "ed73918fe57bc4cfabe1f5ca0dcb4c5508100ebce5e745310c7c0ba34640e2d8",
+      "bytes": 6032,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "leakage_lookahead_masks",
+      "layer": "leakage",
+      "path": "backend/app/research/arena/trading_run.py",
+      "sha256": "189a2e78c0f5cf7fc5be6a901913af6cea473e6dde4afd36205d071827d36e47",
+      "bytes": 19263,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "execution_trading_v1_spec",
+      "layer": "execution",
+      "path": "backend/app/research/arena/trading_arena_v1_spec.json",
+      "sha256": "209ae5a9194ff992694eecd57766509ed269baa8cde006b17bbc993985d4e8e1",
+      "bytes": 5936,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "execution_trading_v2_spec",
+      "layer": "execution",
+      "path": "backend/app/research/arena/trading_arena_v2_spec.json",
+      "sha256": "2900c36a39342ea3b8b06393b69a7d998afa5985377e1ca4335687b9f62cb770",
+      "bytes": 12372,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "execution_trading_spec",
+      "layer": "execution",
+      "path": "backend/app/research/arena/trading_spec.py",
+      "sha256": "b675a44c2993e4a80b9c81d71fc27d1dfa75f8c5ebcfcac70fcae87abcc4ae72",
+      "bytes": 2623,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "execution_trading_exec",
+      "layer": "execution",
+      "path": "backend/app/research/arena/trading_exec.py",
+      "sha256": "0565d953bfd6e6be49d79cc88c5e0b380adf7f49a2e206619d1c1a957cff8274",
+      "bytes": 7748,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "execution_tradability",
+      "layer": "execution",
+      "path": "backend/app/research/tradability.py",
+      "sha256": "02201683dd329ccd06899ee5f5331747bd17299ad655b5b2b2ce17bb4906af98",
+      "bytes": 16283,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "oos_code",
+      "layer": "forward_oos",
+      "path": "backend/app/research/arena/s9_forward_oos_v1.py",
+      "sha256": "a66857df10b3ea8e423e3ceefe0447bb54ab9fa965bb6c6741b1665bbfd79ba3",
+      "bytes": 40657,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "oos_spec_json",
+      "layer": "forward_oos",
+      "path": "backend/app/research/arena/s9_forward_oos_v1_spec.json",
+      "sha256": "c8ea0b210142352e62ac00ee28cda4cab95e96945025002e4c6cb3f0c2dd4d6b",
+      "bytes": 1635,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "oos_spec_py",
+      "layer": "forward_oos",
+      "path": "backend/app/research/arena/s9_forward_oos_v1_spec.py",
+      "sha256": "9eef62138649295a024493e498f40d3719c2148a4512a49cc869d5550a3ef179",
+      "bytes": 5091,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "oos_cache_update",
+      "layer": "forward_oos",
+      "path": "backend/app/research/arena/s9_forward_oos_cache_update.py",
+      "sha256": "cde265bc07fe74f13f139ac0bff563b63e99db6fc45873b4811ddc44b95c38e3",
+      "bytes": 12244,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "oos_tests",
+      "layer": "forward_oos",
+      "path": "backend/tests/research/test_s9_forward_oos_v1.py",
+      "sha256": "f82f67b3f0e939455a25a3dc6becbc68832a8098665a6e01a1f3d6e312664c95",
+      "bytes": 18548,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "oos_audit",
+      "layer": "forward_oos",
+      "path": "data/research/tushare/audit/s9_forward_oos_v1.json",
+      "sha256": "f26a8fc6671aed63cb579d4915da9ad68da90209c897efd7b47664efe6674054",
+      "bytes": 7737,
+      "gitignored": true,
+      "required": true
+    },
+    {
+      "id": "oos_ledger",
+      "layer": "forward_oos",
+      "path": "data/research/tushare/audit/s9_forward_oos_v1_ledger.json",
+      "sha256": "ff8b7540dbe4813a65b4f1cfd94fc9ed39bfd74212779c3a3a7a1190d544d285",
+      "bytes": 8897,
+      "gitignored": true,
+      "required": true
+    },
+    {
+      "id": "oos_cache_audit",
+      "layer": "forward_oos",
+      "path": "data/research/tushare/audit/s9_forward_oos_cache_update.json",
+      "sha256": "4cffaf3af052d8ecb91e11ab07af9428c15681b10ca94946c832a52ad4a3c98b",
+      "bytes": 4700,
+      "gitignored": true,
+      "required": true
+    },
+    {
+      "id": "practical_v1_py",
+      "layer": "practical_v1",
+      "path": "backend/app/research/arena/s9_practical_v1_information.py",
+      "sha256": "fba5d70f447eb94cbc117df1b434b46e7fa5858b535f3f99026e900527efe669",
+      "bytes": 26973,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "practical_v1_spec_py",
+      "layer": "practical_v1",
+      "path": "backend/app/research/arena/s9_practical_v1_information_spec.py",
+      "sha256": "e4fe1d2cdd9af0cc301ddb43c3866af06076d02f459467808da9c8d71f008d77",
+      "bytes": 6475,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "practical_v1_spec_json",
+      "layer": "practical_v1",
+      "path": "backend/app/research/arena/s9_practical_v1_information_v1_spec.json",
+      "sha256": "efa828eb47548d1e54919fd8f11cc9c2b3e6b17dfafc20f61cf160cfb1303989",
+      "bytes": 3676,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "exit_v1_profit_py",
+      "layer": "exit_v1_terminated",
+      "path": "backend/app/research/arena/s9_profit_retention_exit.py",
+      "sha256": "2a48d843c0cf0269a18fd67ea943e2e334c4a11921a65d18e9eb985e592ed2b1",
+      "bytes": 23792,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "exit_v1_profit_spec_json",
+      "layer": "exit_v1_terminated",
+      "path": "backend/app/research/arena/s9_profit_retention_exit_v1_spec.json",
+      "sha256": "a9a602eddf2f35bebfe5b8ec520e4be61d0b886d46172cffa2a5aac314d6cc1e",
+      "bytes": 3257,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "exit_v1_profit_spec_py",
+      "layer": "exit_v1_terminated",
+      "path": "backend/app/research/arena/s9_profit_retention_exit_v1_spec.py",
+      "sha256": "cdbaf50ccb4b9d2885060ee525c1902fc9069e5a06c6dcc8348a0ff19efdf7ff",
+      "bytes": 4251,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "exit_v1_failed_py",
+      "layer": "exit_v1_terminated",
+      "path": "backend/app/research/arena/s9_failed_hold_exit_v1.py",
+      "sha256": "d11fbb4aa6060d645358a1cb34a96cf77bec2b94016a2916e837af0ca0374cd9",
+      "bytes": 19399,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "exit_v1_failed_spec_json",
+      "layer": "exit_v1_terminated",
+      "path": "backend/app/research/arena/s9_failed_hold_exit_v1_spec.json",
+      "sha256": "e07ac028486cdead36d244c5cb99eac21da1100d4818b5284a3424f1ea24335b",
+      "bytes": 2942,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "exit_v1_failed_spec_py",
+      "layer": "exit_v1_terminated",
+      "path": "backend/app/research/arena/s9_failed_hold_exit_v1_spec.py",
+      "sha256": "d4afb1398abb5a4bab8beaa979785930ea560e5614c281ce5f2ec114197d842a",
+      "bytes": 5115,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "exit_v1_failed_audit",
+      "layer": "exit_v1_terminated",
+      "path": "data/research/tushare/audit/s9_failed_hold_exit_v1.json",
+      "sha256": "7686ef5bdd16aba25d83a4d547c1de5fb504d1e9a2c561480c26ae694deecda1",
+      "bytes": 169814,
+      "gitignored": true,
+      "required": true
+    },
+    {
+      "id": "exit_v1_profit_audit",
+      "layer": "exit_v1_terminated",
+      "path": "data/research/tushare/audit/s9_profit_retention_exit_v1.json",
+      "sha256": "ba50d44e89775b1f68a186564771854fc54e5efb5336219df3c21aaa14c5f622",
+      "bytes": 283756,
+      "gitignored": true,
+      "required": true
+    },
+    {
+      "id": "dde_spec_json",
+      "layer": "dde_real_account",
+      "path": "backend/app/research/arena/daily_decision_engine_architecture_audit_v1_spec.json",
+      "sha256": "8f6127905b6adbe35c9401fa8e0f8bbb2fa6b45ffedadb9085ddf12c012b047e",
+      "bytes": 769,
+      "gitignored": false,
+      "required": true
+    },
+    {
+      "id": "dde_spec_py",
+      "layer": "dde_real_account",
+      "path": "backend/app/research/arena/daily_decision_engine_architecture_audit_v1_spec.py",
+      "sha256": "d4138805b426e5567f27df8c33bcfaf38ccf57b905ce62d7cd5bcc5353ae43b0",
+      "bytes": 2547,
+      "gitignored": false,
+      "required": true
+    }
+  ]
+}

@@ -1,0 +1,113 @@
+{
+  "study_id": "s9_practical_v1_information_v1",
+  "phase": "S9_PRACTICAL_V1",
+  "not_trading_arena_v3": true,
+  "parameter_search": "forbidden",
+  "portfolio_simulation": "forbidden",
+  "holding_period_search": "forbidden",
+  "nav_optimization": "forbidden",
+  "cagr_mdd_optimization": "forbidden",
+  "restore_1430": "forbidden",
+  "s9_mutation": "forbidden",
+  "s1_reopen": "forbidden",
+  "b_mutation": "forbidden",
+  "c_mutation": "forbidden",
+  "h_mutation": "forbidden",
+  "s9_plus_other_combo": "forbidden",
+  "amount_cut_search": "forbidden",
+  "price_cut_search": "forbidden",
+  "bars_cut_search": "forbidden",
+  "notld_approximation": "forbidden",
+  "namelike_filter": "forbidden",
+  "st_filter": "forbidden",
+  "bj_filter": "forbidden",
+  "board_filter": "forbidden",
+  "mktcap_filter": "forbidden",
+  "extra_liquidity_filter": "forbidden",
+  "exit_rule_search": "forbidden",
+  "position_sizing": "forbidden",
+  "required_head": "97bd52d3d03486aa9b174a25f8b3fabdcf9d2cb6",
+  "selection_arena_v1_sha256": "96ee738e43886dd79199b15bc6c966022f8ce53b615726d5115d15cfb77c1cb2",
+  "s9_signals_frozen": 28140,
+  "classification_d_s1_frozen": true,
+  "cash_engine_phase_41": "NO",
+  "trend_persistence_phase_42": "NO_TREND_PERSISTENCE",
+  "breakout_phase_43": "NO_BREAKOUT_EDGE",
+  "si_c_v1": "NO_SELECTION_EDGE",
+  "xg_v1_2": "NO_SELECTION_EDGE",
+  "original_s9": {
+    "engine": "PANIC_REVERSAL",
+    "clauses_frozen": [
+      "eligible",
+      "ret5 <= -0.12",
+      "ret20 <= -0.15",
+      "adj_close > adj_open",
+      "adj_close >= REF(adj_close, 1)"
+    ],
+    "must_not_mutate": true
+  },
+  "practical_v1": {
+    "overlay_only": true,
+    "subset_of_original_s9": true,
+    "bars_min": 120,
+    "bars_rule": "cumsum_finite_raw_close > 120",
+    "raw_close_min": 3.0,
+    "raw_close_uses_unadjusted": true,
+    "tdx_amount_yuan": 50000000,
+    "tushare_amount_threshold": 50000,
+    "amount_unit": "tushare_thousands_cny",
+    "namelike_in_mask": false,
+    "notld_in_mask": false,
+    "st_in_mask": false,
+    "bj_in_mask": false,
+    "board_in_mask": false,
+    "mktcap_in_mask": false,
+    "extra_liquidity_in_mask": false,
+    "later_delisted_not_a_filter": true,
+    "waterfall_order": ["bars120", "raw_close_gt3", "amount50m"]
+  },
+  "notld": {
+    "entered_ab": false,
+    "reason": "NOTLD is not a Practical V1 clause. Do not approximate it."
+  },
+  "execution": {
+    "signal_date": "D",
+    "entry": "D+1_OPEN",
+    "d_day_fill_forbidden": true,
+    "restore_1430": false,
+    "forward": "adj_close[D+h] / adj_open[D+1] - 1"
+  },
+  "universe": {
+    "later_delisted_retained": true,
+    "exclude_bj": false,
+    "same_as_original_s9": true
+  },
+  "windows": {
+    "FULL": {"start": "2017-01-01", "end": "2026-08-18"},
+    "Y2022_BEAR": {"start": "2022-01-01", "end": "2022-12-31"},
+    "DRAW": {"start": "2022-01-17", "end": "2023-10-23"},
+    "POST": {"start": "2023-10-24", "end": "2026-08-18"}
+  },
+  "horizons": [1, 2, 3, 5, 10, 20],
+  "nov_horizons": [1, 2, 3, 5, 10, 20],
+  "primary_descriptive_horizon": 20,
+  "secondary_descriptive_horizon": 5,
+  "mfe_mae_horizons": [2, 3, 5, 10],
+  "crowding": {
+    "population": "original_s9_days_with_ge_1_signal",
+    "method": "average_rank_quintiles",
+    "quintiles": ["Q1", "Q2", "Q3", "Q4", "Q5"],
+    "extreme_rule": "daily_n >= p95_of_signal_days",
+    "not_a_market_filter": true
+  },
+  "identity_check": {
+    "calendar_day": "2026-08-20",
+    "names": [
+      {"symbol": "300368.SZ", "name": "汇金股份"},
+      {"symbol": "600821.SH", "name": "金开新能"}
+    ],
+    "must_not_change_parameters": true
+  },
+  "no_af_reclassification_of_s9": true,
+  "attribution_frozen_before_returns": true
+}

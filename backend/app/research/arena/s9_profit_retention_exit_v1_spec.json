@@ -1,0 +1,70 @@
+{
+  "study_id": "s9_profit_retention_exit_v1",
+  "phase": "S9_PROFIT_RETENTION_EXIT_V1",
+  "not_trading_arena_v3": true,
+  "parameter_search": "forbidden",
+  "exit_rule_search": "forbidden",
+  "holding_period_search": "forbidden",
+  "portfolio_simulation": "forbidden",
+  "position_sizing": "forbidden",
+  "nav_optimization": "forbidden",
+  "cagr_mdd_optimization": "forbidden",
+  "s9_mutation": "forbidden",
+  "practical_threshold_search": "forbidden",
+  "restore_1430": "forbidden",
+  "s9_plus_other_combo": "forbidden",
+  "required_head": "97bd52d3d03486aa9b174a25f8b3fabdcf9d2cb6",
+  "selection_arena_v1_sha256": "96ee738e43886dd79199b15bc6c966022f8ce53b615726d5115d15cfb77c1cb2",
+  "s9_signals_frozen": 28140,
+  "objective": "reduce_profit_giveback_after_meaningful_unrealized_profit",
+  "not_maximize_return_or_win_rate": true,
+  "entry": "D+1_OPEN",
+  "universe": {
+    "signal": "practical_v1_subset_of_s9",
+    "later_delisted_retained": true,
+    "no_new_filters": true
+  },
+  "practical_v1": {
+    "bars_min": 120,
+    "raw_close_min": 3.0,
+    "tdx_amount_yuan": 50000000,
+    "tushare_amount_threshold": 50000
+  },
+  "path": {
+    "max_horizon": 20,
+    "mfe_marks": [1, 2, 3, 5, 10, 20]
+  },
+  "meaningful_profit": 0.05,
+  "pcr_undefined_if_mfe_le_0": true,
+  "windows": {
+    "FULL": {"start": "2017-01-01", "end": "2026-08-18"},
+    "Y2022_BEAR": {"start": "2022-01-01", "end": "2022-12-31"},
+    "DRAW": {"start": "2022-01-17", "end": "2023-10-23"},
+    "POST": {"start": "2023-10-24", "end": "2026-08-18"},
+    "Y2017_2020": {"start": "2017-01-01", "end": "2020-12-31"},
+    "Y2021_2023": {"start": "2021-01-01", "end": "2023-12-31"},
+    "Y2024_2026": {"start": "2024-01-01", "end": "2026-08-18"}
+  },
+  "families": ["A_BASELINE", "B_GIVEBACK", "C_STRUCTURE", "D_FAILED_STRENGTH", "E_TIME_STATE"],
+  "rules": [
+    {"id": "BASE_D2_CLOSE", "family": "A_BASELINE", "kind": "fixed_close", "h": 2},
+    {"id": "BASE_D3_CLOSE", "family": "A_BASELINE", "kind": "fixed_close", "h": 3},
+    {"id": "BASE_D5_CLOSE", "family": "A_BASELINE", "kind": "fixed_close", "h": 5},
+    {"id": "BASE_D10_CLOSE", "family": "A_BASELINE", "kind": "fixed_close", "h": 10},
+    {"id": "BASE_D20_CLOSE", "family": "A_BASELINE", "kind": "fixed_close", "h": 20},
+    {"id": "GB_ARM5_HALF", "family": "B_GIVEBACK", "kind": "giveback", "arm": 0.05, "frac": 0.5},
+    {"id": "GB_ARM5_TWOTHIRDS", "family": "B_GIVEBACK", "kind": "giveback", "arm": 0.05, "frac": 0.6666666666666666},
+    {"id": "STRUCT_ARM5_BREAK_LOW", "family": "C_STRUCTURE", "kind": "struct_break_arm_low", "arm": 0.05},
+    {"id": "FAIL_KEEP_HALF", "family": "D_FAILED_STRENGTH", "kind": "fail_keep_half", "arm": 0.05, "keep": 0.5},
+    {"id": "STATE_D2_ARM5_ELSE_D5", "family": "E_TIME_STATE", "kind": "time_state", "check_h": 2, "arm": 0.05, "early_h": 2, "late_h": 5},
+    {"id": "STATE_D3_ARM5_ELSE_D10", "family": "E_TIME_STATE", "kind": "time_state", "check_h": 3, "arm": 0.05, "early_h": 3, "late_h": 10}
+  ],
+  "oos_freeze_gates": {
+    "must_cut_d20_giveback": true,
+    "must_raise_pcr_vs_d20": true,
+    "top10_keep_min": 0.70,
+    "giveback_cut_must_not_be_one_block_only": true,
+    "blocks": ["Y2017_2020", "Y2021_2023", "Y2024_2026"]
+  },
+  "attribution_frozen_before_returns": true
+}

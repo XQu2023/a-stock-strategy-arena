@@ -1,0 +1,53 @@
+{
+  "study_id": "market_regime_information_v1",
+  "phase": "4.1",
+  "not_trading_arena_v3": true,
+  "parameter_search": "forbidden",
+  "portfolio_simulation": "forbidden",
+  "cash_timing_rule": "forbidden",
+  "s9_mutation": "forbidden",
+  "s1_reopen": "forbidden",
+  "regime_mutation": "forbidden",
+  "ma120_mutation": "forbidden",
+  "ret20_mutation": "forbidden",
+  "nav_optimization": "forbidden",
+  "required_head": "97bd52d3d03486aa9b174a25f8b3fabdcf9d2cb6",
+  "selection_arena_v1_sha256": "96ee738e43886dd79199b15bc6c966022f8ce53b615726d5115d15cfb77c1cb2",
+  "s9_signals_frozen": 28140,
+  "primary_horizon": 20,
+  "secondary_horizons": [5, 10, 40, 60],
+  "regime": {
+    "source": "selection_arena_v1",
+    "used_as_filter": false,
+    "ma": 120,
+    "bull": "ew_close_gt_ma120_and_ew_ret20_gt_0",
+    "bear": "ew_close_lt_ma120_and_ew_ret20_lt_0",
+    "otherwise": "NEUTRAL",
+    "implementation": "selection_features.regime_of_ew"
+  },
+  "windows": {
+    "FULL": {"start": "2017-01-01", "end": "2026-08-18"},
+    "DRAW": {"start": "2022-01-17", "end": "2023-10-23"},
+    "POST": {"start": "2023-10-24", "end": "2026-08-18"}
+  },
+  "families": [
+    "STRONG_REGIME_INFORMATION",
+    "DOWNSIDE_ONLY",
+    "RETURN_ONLY",
+    "S9_SPECIFIC",
+    "WEAK_OR_UNSTABLE",
+    "INVALID"
+  ],
+  "evidence_rules": {
+    "mean_gap_min": 0.005,
+    "downside_p5_gap_min": 0.03,
+    "downside_p10_gap_min": 0.015,
+    "dd_gap_min": 0.005,
+    "s9_mean_gap_min": 0.01,
+    "year_share_min": 0.5,
+    "min_year_n": 20,
+    "min_nov_n": 10
+  },
+  "attribution_frozen_before_returns": true,
+  "classification_d_s1_frozen": true
+}

@@ -1,0 +1,53 @@
+{
+  "spec_id": "S9-DIAG-D2-10-V1",
+  "human_name": "S9 D+3 range versus pre-signal range (identification only)",
+  "origin_feature_id": "FEAT-D2-10",
+  "family": "VOLATILITY_RANGE",
+  "decision_day": 3,
+  "source_code": "range_vs_pre",
+  "exact_formula": "Signal date T is the S9 signal session. D+1, D+2, D+3 are the next three A-share trading sessions after T (path columns k=0,1,2). observed_range = adj_high - adj_low. numerator = nanmean(observed_range on D+1..D+3). denominator = mean of finite observed_range on sessions max(0, signal_row-4) .. signal_row inclusive (T-4..T when history exists). diagnostic_value = numerator / denominator, defined only when denominator > 0. Earliest legal compute time = D+3 close. Identification only; not an exit rule.",
+  "required_inputs": [
+    "adj_high",
+    "adj_low",
+    "pre_range_T-4_through_T",
+    "path_range_D+1_through_D+3"
+  ],
+  "decision_timestamp": "D+3 close (third A-share trading session after signal date T)",
+  "discovery_cutoff": "2026-08-18",
+  "no_future_predictors": true,
+  "expected_direction": "higher range multiple → more early exhaustion",
+  "higher_means_more_early": true,
+  "pit_justification": "Pre-signal range is known on signal day D. Path ranges through D+3 only.",
+  "research_origin": {
+    "day2_run_id": "AR-S9X-V2-20260823-000002",
+    "day3_run_id": "AR-S9X-V2-20260823-000003",
+    "day2_registry_module": "app.research.autonomous.day2_registry",
+    "day2_compute_module": "app.research.autonomous.day2_engine.compute_feature"
+  },
+  "day2_evidence_summary": {
+    "run_id": "AR-S9X-V2-20260823-000002",
+    "status": "DIAGNOSTIC_SURVIVED",
+    "q1_early_rate": 0.0518,
+    "q5_early_rate": 0.1934,
+    "q5_minus_q1": 0.1416,
+    "monotonicity": 1.0,
+    "temporal_stability": "3/3 blocks same sign",
+    "note": "Higher range multiple historically associated with more early exhaustion."
+  },
+  "day3_limitation": {
+    "run_id": "AR-S9X-V2-20260823-000003",
+    "independence": "STRICT_CONFIRMATION_NOT_AVAILABLE",
+    "evidence_grade": "PSEUDO_CONFIRMATION",
+    "day3_status": "CONFIRMED_DIAGNOSTIC",
+    "note": "Later-period numerical gate held (Q5-Q1 widened) but 2024-2026 was already seen in Day 2. Not an independent holdout. Not an exit rule."
+  },
+  "pseudo_confirmation_status": "PSEUDO_CONFIRMATION_ONLY",
+  "status": "FROZEN_DIAGNOSTIC_NOT_AN_EXIT",
+  "not_an_exit": true,
+  "identification_only": true,
+  "freeze_timestamp": "2026-08-23T14:52:00+00:00",
+  "source_registry_hash": "bb6e8371c6a39fc015409d9963a6801dbeb8026aec3c80c745e5ecc42e23f72b",
+  "source_registry_row_hash": "8b5986b30ecc316b062fceba874dc2875b0cec10418e2ab30e1be9291a37c1b3",
+  "source_compute_feature_hash": "5c9e4cae212ddada2225b01b131b3c6f885db7813f2a66a0f314998810f2bd39",
+  "spec_hash": "660ee849403c8ebe303ba4499723fb5bc9932ae1ea7e267f2203ee741c348d7a"
+}

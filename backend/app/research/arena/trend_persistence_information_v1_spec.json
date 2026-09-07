@@ -1,0 +1,68 @@
+{
+  "study_id": "trend_persistence_information_v1",
+  "phase": "4.2",
+  "not_trading_arena_v3": true,
+  "parameter_search": "forbidden",
+  "portfolio_simulation": "forbidden",
+  "cash_timing_rule": "forbidden",
+  "s9_mutation": "forbidden",
+  "s1_reopen": "forbidden",
+  "s9_plus_b_combo": "forbidden",
+  "liquidity_cut_search": "forbidden",
+  "lookback_search": "forbidden",
+  "holding_period_search": "forbidden",
+  "nav_optimization": "forbidden",
+  "required_head": "97bd52d3d03486aa9b174a25f8b3fabdcf9d2cb6",
+  "selection_arena_v1_sha256": "96ee738e43886dd79199b15bc6c966022f8ce53b615726d5115d15cfb77c1cb2",
+  "s9_signals_frozen": 28140,
+  "classification_d_s1_frozen": true,
+  "cash_engine_phase_41": "NO",
+  "primary_lookback": 60,
+  "lookbacks": [20, 60, 120],
+  "primary_forward": 20,
+  "secondary_forwards": [5, 10, 40, 60],
+  "nonoverlap_forwards": [20, 40, 60],
+  "universe": {
+    "base": "pit_eligible_a_share",
+    "exclude_bj": true,
+    "later_delisted_retained": true,
+    "survivorship_filter": "forbidden",
+    "liquidity_feature": "amount_rank_eligible_d",
+    "liquidity_feature_source": "s1_size_board_liquidity_orthogonal_v1",
+    "extreme_low_liquidity": "L1_low_amount_rank_lt_0.20",
+    "extreme_low_liquidity_source": "s1_regime_factor_attribution_v1",
+    "liquidity_keep": "amount_rank_eligible_d >= 0.20"
+  },
+  "buckets": [
+    {"id": "T5", "lo": 0.95, "hi": 1.01, "closed": "left"},
+    {"id": "T5_10", "lo": 0.90, "hi": 0.95, "closed": "left"},
+    {"id": "T10_20", "lo": 0.80, "hi": 0.90, "closed": "left"},
+    {"id": "MID", "lo": 0.20, "hi": 0.80, "closed": "neither"},
+    {"id": "B20", "lo": 0.0, "hi": 0.20, "closed": "right"}
+  ],
+  "windows": {
+    "FULL": {"start": "2017-01-01", "end": "2026-08-18"},
+    "Y2022_BEAR": {"start": "2022-01-01", "end": "2022-12-31"},
+    "DRAW": {"start": "2022-01-17", "end": "2023-10-23"},
+    "POST": {"start": "2023-10-24", "end": "2026-08-18"}
+  },
+  "families": [
+    "STRONG_STABLE_TREND",
+    "REAL_BUT_REGIME_DEPENDENT",
+    "RIGHT_TAIL_DEPENDENT",
+    "WEAK_OR_UNSTABLE",
+    "NO_TREND_PERSISTENCE",
+    "CONTAMINATED_INVALID"
+  ],
+  "evidence_rules": {
+    "mean_gap_min": 0.005,
+    "order_pairs_min": 3,
+    "year_share_min": 0.5,
+    "min_year_n": 200,
+    "min_nov_n": 10,
+    "min_draw_n": 500,
+    "tail_gap_min": 0.0
+  },
+  "attribution_frozen_before_returns": true,
+  "classification_uses_ret60_20d_nonoverlap": true
+}

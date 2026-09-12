@@ -90,6 +90,9 @@ docs/zhihu/
 # ===== 用户自定义策略(私有,不开源) =====
 data/strategies/custom/
 
+# ===== DUJI daily pipeline receipts / locks =====
+tmp/audit/
+
 # ===== 临时 / 调试产物 =====
 backend._recheck*.py
 backend/_verify*.py

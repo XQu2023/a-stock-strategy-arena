@@ -1,0 +1,120 @@
+{
+  "append_only": true,
+  "branch": "strategy-arena-v1",
+  "dataset_declaration": {
+    "accounting_balanced": true,
+    "dataset_auditable": true,
+    "dataset_auditable_does_not_mean_all_requests_complete": true,
+    "explicit_lifecycle_evidence": [
+      "QUALITY_FLAGGED",
+      "QUARANTINED",
+      "UNRESOLVED_MISSING_SESSION",
+      "FINAL_FAILURE"
+    ],
+    "forward_boundary_violation": false,
+    "forward_oos_inspected": false,
+    "ledger_complete": true,
+    "manifest_complete": true,
+    "safe_for_historical_research": true,
+    "safe_to_freeze_plan_d": true
+  },
+  "do_not_inspect_forward_returns": true,
+  "do_not_modify_ledgers": true,
+  "do_not_modify_manifest": true,
+  "do_not_modify_parquet": true,
+  "exception_registry": {
+    "FINAL_FAILURE": [
+      "A1C1B-D-041083",
+      "A1C1B-D-049743",
+      "A1C1B-D-055476",
+      "A1C1B-D-056694",
+      "A1C1B-D-067627",
+      "A1C1B-D-071827"
+    ],
+    "FROZEN_UNRESOLVED": [
+      "A1C1B-D-086235",
+      "A1C1B-D-086542",
+      "A1C1B-D-086647",
+      "A1C1B-D-086648"
+    ],
+    "QUARANTINED": [
+      "A1C1B-D-003502",
+      "A1C1B-D-003928",
+      "A1C1B-D-004855",
+      "A1C1B-D-086382",
+      "A1C1B-D-086639",
+      "A1C1B-D-086810"
+    ]
+  },
+  "final_accounting": {
+    "COMPLETE": 81978,
+    "EXPECTED_TERMINAL_NO_BAR": 18,
+    "FINAL_FAILURE": 6,
+    "OTHER": 0,
+    "QUALITY_FLAGGED": 4868,
+    "QUARANTINED": 6,
+    "RETRYABLE_FAILURE": 0,
+    "UNRESOLVED_MISSING_SESSION": 4,
+    "ledger_missing": 0,
+    "ledger_present": 86880,
+    "parquet_missing": 10,
+    "parquet_missing_explained": {
+      "FINAL_FAILURE": 6,
+      "UNRESOLVED_MISSING_SESSION": 4
+    },
+    "parquet_present": 86870,
+    "unexplained_parquet_missing": 0
+  },
+  "first_request_id": "A1C1B-D-000001",
+  "forward_oos_start": "2026-08-19",
+  "freeze_date": "2026-09-12",
+  "freeze_id": "PLAN_D_FINAL_FREEZE_V1",
+  "git_head_before_freeze": "d23d590da6b80b7138ff092a424f0749c4175b1e",
+  "historical_end": "2026-08-18",
+  "historical_start": "2017-01-03",
+  "integrity_hashes": {
+    "existing_frozen_spec_registry": {
+      "acquisition_spec_hash": "02616ba75fd21d3b855854219aab280e4d6da08777f192da73323898e4281e97",
+      "bj_early_history_coverage_gap_spec_hash": "a3e6f10aa400b7e3a345155f99a84c9ba9f72eeaa7343c5fd148408ae5a88550",
+      "bj_known_provider_gap_spec_hash": "aae413fb5bca889dedd46fcc738895d52eb2e8048f368edbc596e43a8780e22d",
+      "bj_post_close_spec_hash": "098e51d7da6b2679b9911a509d386119951b914fadfd09455356d40abe35dcd2",
+      "bj_split_spec_hash": "cc8fcaaa18cbe99fe9ae98ed8577115dc1d533a77ab3ae544e69fb82da89d3e5",
+      "bulk_runner_spec_hash": "dfd53cafa10f003e0c60142b2cc63f5dc3d6d4a2ca0f5c1bf88da2b8474f1e21",
+      "frozen_unresolved_exception_manifest_hash": "0857d44557e0a9f1221f507be9b7321bf8332d78bc47c836aa35357d2aac5671",
+      "hybrid_rule_hash": "24be0de3b507cd3acd0c3d1b697edb468f1683c7be623f607d449541f5505761",
+      "note": "Cited in-repo frozen spec hashes as of git_head_before_freeze. No separate approved-runner-SHA registry file exists. Current implementation file SHA256 recorded as-is; files were not rolled back.",
+      "plan_d_manifest_hash": "1f312ff68016dd6a9dde24ea8e0d93ee1bea85c8b58046bd237fdf5b90822f9b",
+      "q1_impl_hash": "c630fe5005b4c93291dbca41b9f0b0c793bccfc31429d93eb89b8523f1a660ae",
+      "q1_spec_hash": "c92c5e03c172b6fa196af4033b84a43b5e2240da2d15445bde5730c37b358021",
+      "q2_impl_hash": "ad62d48a09cfa70383d44a742eba7610fd10fa3c90d51757515ed65816c74f7c",
+      "q2_spec_hash": "569af72257c46fe4c78a4e50d2cbe11a7606c303f26f9bf4cd929623803b03d5",
+      "resume_implementation_hash": "4d1d99a8030e58a0f5537a026532cc304fbf25c78f43fd5ca11139fd4b602d9c",
+      "resume_spec_hash": "377cb908eb67f24df4e05e83cfe613cb48e018d2658610ab554876ab027f7a3b"
+    },
+    "implementation_file_sha256": {
+      "tushare_controlled_minute_acquisition_v1.py": "1b3f53d7e229a16284539e52c73cd6f74f1c5066ade5ce52e6e1a967ead5bfc2",
+      "tushare_controlled_minute_bj_early_history_coverage_gap_v1.py": "745797af0286b5155d57788f6b6864ce0c2ccbffff0c7bef6c928f6487f17cbb",
+      "tushare_controlled_minute_bj_known_provider_gap_v1.py": "0b672eb614a71af41ee4f18ef69bc6fe2df887ba52df328a31884af21aca5eab",
+      "tushare_controlled_minute_bj_post_close_v1.py": "141cc3cd0f5efaa6040d0b30218f933e3a432da70b422d454180f9e65f284448",
+      "tushare_controlled_minute_bj_provider_split_v1.py": "c42f1a5d4a1b0435409a98bf1af0a30c30e14e53e9ac6e8281acf569bb3829c0",
+      "tushare_controlled_minute_bulk_runner_v1.py": "4c8fa7a9e590602daf8aa5fd5338e91faee34b9daed1fa95bad629e233257d62",
+      "tushare_controlled_minute_r6r_resume_v1.py": "4d1d99a8030e58a0f5537a026532cc304fbf25c78f43fd5ca11139fd4b602d9c"
+    },
+    "plan_d_manifest_sha256": "1f312ff68016dd6a9dde24ea8e0d93ee1bea85c8b58046bd237fdf5b90822f9b"
+  },
+  "kind": "PLAN_D_HISTORICAL_MINUTE_DATASET_FREEZE",
+  "known_provider_gap_accounting": {
+    "BJ_EARLY_HISTORY_PROVIDER_COVERAGE_GAP_V1": 15,
+    "BJ_KNOWN_PROVIDER_GAP_2024_11_28_V1": 22,
+    "BJ_POST_CLOSE_PROVIDER_ROWS_V1": 768,
+    "BJ_PROVIDER_SPLIT_24_V1_TAGGED": 745,
+    "BJ_PROVIDER_SPLIT_APPLIED": 82,
+    "known_provider_gaps_are_explicit": true,
+    "synthetic_rows_created": 0
+  },
+  "last_request_id": "A1C1B-D-086880",
+  "plan_hash": "1f312ff68016dd6a9dde24ea8e0d93ee1bea85c8b58046bd237fdf5b90822f9b",
+  "plan_total": 86880,
+  "project": "SCE-A1C2R6R / PLAN D",
+  "research_cutoff": "2026-08-18"
+}

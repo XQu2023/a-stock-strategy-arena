@@ -145,6 +145,29 @@ def existing_snapshot(root: Path, session_date: str) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
+def run_status_semantic_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Daily-run no-op compare only. generated_at stays in file hashes and other gates."""
+    return {key: value for key, value in payload.items() if key != "generated_at"}
+
+
+def write_run_status_unless_semantic_noop(path: Path, candidate: dict[str, Any]) -> bool:
+    """Write run_status.json only when a field other than generated_at changed."""
+    if not isinstance(candidate, dict):
+        raise PipelineStop("LOCAL_VERIFICATION_FAILED", "candidate run_status is not an object")
+    if path.is_file():
+        try:
+            existing = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            existing = None
+        if isinstance(existing, dict) and run_status_semantic_payload(existing) == run_status_semantic_payload(
+            candidate
+        ):
+            return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(candidate, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    return True
+
+
 def ingest_candidate(
     *,
     artifact_root: Path,

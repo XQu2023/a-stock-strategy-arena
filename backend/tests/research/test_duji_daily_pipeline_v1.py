@@ -27,6 +27,7 @@ from app.research.duji_daily_pipeline.website_stage import (
     VERCEL_PROJECT_NAME,
     deploy_preview,
     ingest_candidate,
+    write_run_status_unless_semantic_noop,
 )
 from app.research.duji_publisher.constants import PRACTICAL_SPEC_ID
 from app.research.forward_evidence.calendar_index import TradingCalendar
@@ -774,3 +775,88 @@ def test_website_stage_never_auto_links_vercel() -> None:
     assert "vercel link --" not in src
     assert "assert_vercel_project_identity" in src
     assert src.index("assert_vercel_project_identity") < src.index("vercel_deploy")
+
+
+def test_already_current_generated_at_only_does_not_mutate_or_commit(env) -> None:
+    repo, site, snap = env
+    _ready(repo, TARGET)
+    run_path = site / "data/duji_public/v1/run_status.json"
+    existing = {
+        "schema": "duji_public_run_status.v1",
+        "generated_at": "2026-09-14T17:07:39+08:00",
+        "as_of_session": "2026-09-11",
+        "latest_accepted_session": "2026-09-11",
+        "session_status": "COMPLETE_NO_SIGNAL",
+        "evidence_status": "ACCEPTED",
+        "calendar_date": "2026-09-14",
+        "today_signal_ids": [],
+        "signal_count": 0,
+    }
+    run_path.write_text(json.dumps(existing, sort_keys=True), encoding="utf-8")
+    _git_repo(site)
+    subprocess.run(["git", "-C", str(site), "add", "-A"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(site), "commit", "-m", "seed ledger"], check=True, capture_output=True)
+    seed = subprocess.check_output(["git", "-C", str(site), "rev-parse", "HEAD"], text=True).strip()
+    before = run_path.read_bytes()
+
+    def ingest(**kwargs):
+        candidate = dict(existing)
+        candidate["generated_at"] = "2026-09-14T18:14:34+08:00"
+        assert write_run_status_unless_semantic_noop(run_path, candidate) is False
+        return {"ok": True, "immutability": "identical"}
+
+    hooks = _hooks(snap, repo=repo, ingest=ingest)
+    hooks.website_commit = None
+    receipt = run_pipeline_v1(repo=repo, website_root=site, hooks=hooks)
+    assert receipt["final_status"] == "ALREADY_CURRENT"
+    assert receipt["production_status"] == "NOT_RUN"
+    assert receipt["preview"]["status"] == "NOT_RUN"
+    assert receipt["website"].get("commit_sha") is None
+    assert run_path.read_bytes() == before
+    assert json.loads(run_path.read_text(encoding="utf-8"))["generated_at"] == "2026-09-14T17:07:39+08:00"
+    head = subprocess.check_output(["git", "-C", str(site), "rev-parse", "HEAD"], text=True).strip()
+    assert head == seed
+    porcelain = subprocess.check_output(["git", "-C", str(site), "status", "--porcelain"], text=True)
+    assert porcelain.strip() == ""
+
+
+def test_run_status_real_field_change_is_not_noop(tmp_path) -> None:
+    path = tmp_path / "run_status.json"
+    existing = {
+        "schema": "duji_public_run_status.v1",
+        "generated_at": "2026-09-14T17:07:39+08:00",
+        "as_of_session": "2026-09-14",
+        "session_status": "COMPLETE_NO_SIGNAL",
+        "signal_count": 0,
+    }
+    path.write_text(json.dumps(existing), encoding="utf-8")
+    candidate = dict(existing)
+    candidate["generated_at"] = "2026-09-14T18:14:34+08:00"
+    candidate["session_status"] = "COMPLETE_WITH_SIGNALS"
+    candidate["signal_count"] = 1
+    assert write_run_status_unless_semantic_noop(path, candidate) is True
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert written["generated_at"] == "2026-09-14T18:14:34+08:00"
+    assert written["session_status"] == "COMPLETE_WITH_SIGNALS"
+    assert written["signal_count"] == 1
+
+
+def test_snapshot_or_latest_real_change_still_commits(env) -> None:
+    repo, site, snap = env
+    _ready(repo, TARGET)
+    (site / "data/duji_public/v1/latest.json").write_text(
+        json.dumps({"as_of_session": "2026-09-08", "snapshot": "snapshots/2026-09-08.json", "schema": "duji_public_latest.v1"}),
+        encoding="utf-8",
+    )
+    commits: list[str] = []
+
+    def committer(_root, session_date, dry_run):
+        commits.append(session_date)
+        return "data-commit"
+
+    hooks = _hooks(snap, repo=repo, website_commit=committer)
+    receipt = run_pipeline_v1(repo=repo, website_root=site, hooks=hooks)
+    assert commits == ["2026-09-11"]
+    assert receipt["website"]["commit_sha"] == "data-commit"
+    assert receipt["final_status"] == "AWAITING_PRODUCTION_APPROVAL"
+    assert receipt["production_status"] == "NOT_RUN"

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from app.research.duji_daily_pipeline.calendar_resolve import (
+    CalendarExtender,
     missing_sessions,
     resolve_target_session,
     trading_sessions_through,
@@ -65,6 +66,7 @@ class PipelineHooks:
     anti_rollback: Callable[[Path], dict[str, Any]] | None = None
     production_deploy: Callable[[Path], Any] | None = None
     token_available: bool | None = None
+    calendar_extender: CalendarExtender | None = None
 
 
 def research_head(repo: Path) -> str:
@@ -129,7 +131,12 @@ def run_pipeline_v1(
     try:
         receipt["lock"] = acquire_lock(root, run_id=run_id)
         locked = True
-        resolved = resolve_target_session(root, explicit=session, now=now)
+        resolved = resolve_target_session(
+            root,
+            explicit=session,
+            now=now,
+            extender=hooks.calendar_extender,
+        )
         target = date.fromisoformat(resolved["target_session"])
         calendar = resolved["calendar"]
         receipt["target_session"] = resolved["target_session"]

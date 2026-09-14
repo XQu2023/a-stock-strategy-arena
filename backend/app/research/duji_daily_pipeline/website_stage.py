@@ -21,6 +21,10 @@ from app.research.forward_evidence.paths import production_vault_root
 
 WEBSITE_ENV = "DUJI_WEBSITE_REPO"
 WEBSITE_LINEAGE = "47680e46d6a21c92d65f6fff048f9809c715ca2a"
+VERCEL_PROJECT_ID = "prj_LekiBAx7hg9d49ziIjtBIKzYa9dN"
+VERCEL_ORG_ID = "team_VwdAyBY17U05JWM9j2MwSPj5"
+VERCEL_PROJECT_NAME = "duji"
+VERCEL_PROJECT_REL = ".vercel/project.json"
 REQUIRED_MARKERS = (
     "pipeline/production_anti_rollback.py",
     "pipeline/ingest_accepted_publish.py",
@@ -342,7 +346,44 @@ def commit_website_data(
     return git_head(website_root)
 
 
+def assert_vercel_project_identity(root: Path) -> dict[str, Any]:
+    path = Path(root) / VERCEL_PROJECT_REL
+    if not path.is_file():
+        raise PipelineStop(
+            "VERCEL_PROJECT_IDENTITY_INVALID",
+            f"missing {VERCEL_PROJECT_REL}; bind once with vercel link, do not auto-link",
+        )
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PipelineStop(
+            "VERCEL_PROJECT_IDENTITY_INVALID",
+            f"{VERCEL_PROJECT_REL} is not valid JSON",
+        ) from exc
+    if not isinstance(payload, dict):
+        raise PipelineStop("VERCEL_PROJECT_IDENTITY_INVALID", f"{VERCEL_PROJECT_REL} is not a JSON object")
+    got = {
+        "projectId": payload.get("projectId"),
+        "orgId": payload.get("orgId"),
+        "projectName": payload.get("projectName"),
+    }
+    expected = {
+        "projectId": VERCEL_PROJECT_ID,
+        "orgId": VERCEL_ORG_ID,
+        "projectName": VERCEL_PROJECT_NAME,
+    }
+    if got != expected:
+        raise PipelineStop(
+            "VERCEL_PROJECT_IDENTITY_INVALID",
+            f"Vercel project identity mismatch: {got}",
+            expected=expected,
+            actual=got,
+        )
+    return {"projectId": VERCEL_PROJECT_ID, "orgId": VERCEL_ORG_ID, "projectName": VERCEL_PROJECT_NAME}
+
+
 def deploy_preview(website_root: Path, deployer: DeployFn | None = None) -> dict[str, Any]:
+    assert_vercel_project_identity(website_root)
     try:
         if deployer is not None:
             result = deployer(website_root)

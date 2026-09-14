@@ -5,18 +5,29 @@ import inspect
 import json
 import os
 import subprocess
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
 
-from app.research.duji_daily_pipeline.calendar_resolve import resolve_target_session
+from app.market_time import CN_TZ
+from app.research.duji_daily_pipeline.calendar_resolve import (
+    calendar_known_max,
+    is_calendar_authoritative,
+    resolve_target_session,
+)
 from app.research.duji_daily_pipeline.errors import PipelineStop
 from app.research.duji_daily_pipeline.lock import acquire_lock, lock_path
 from app.research.duji_daily_pipeline.pipeline_v1 import PIPELINE_VERSION, PipelineHooks, run_pipeline_v1
 from app.research.duji_daily_pipeline.publisher_stage import assert_source_is_clean
 from app.research.duji_daily_pipeline.semantic_gate import classify_same_date_diff, validate_candidate
-from app.research.duji_daily_pipeline.website_stage import ingest_candidate
+from app.research.duji_daily_pipeline.website_stage import (
+    VERCEL_ORG_ID,
+    VERCEL_PROJECT_ID,
+    VERCEL_PROJECT_NAME,
+    deploy_preview,
+    ingest_candidate,
+)
 from app.research.duji_publisher.constants import PRACTICAL_SPEC_ID
 from app.research.forward_evidence.calendar_index import TradingCalendar
 from app.research.forward_evidence.constants import (
@@ -34,7 +45,7 @@ SID_B = "b" * 64
 SID_C = "c" * 64
 
 
-def _calendar() -> TradingCalendar:
+def _calendar(*, end: date = date(2026, 12, 31)) -> TradingCalendar:
     opens = {
         date(2026, 9, 1),
         date(2026, 9, 2),
@@ -49,10 +60,35 @@ def _calendar() -> TradingCalendar:
     }
     rows = []
     day = date(2026, 8, 31)
-    while day <= date(2026, 9, 14):
-        rows.append({"cal_date": day.strftime("%Y%m%d"), "is_open": 1 if day in opens else 0})
+    cutoff = date(2026, 9, 14)
+    while day <= end:
+        if day > cutoff:
+            opened = day.weekday() < 5
+        else:
+            opened = day in opens
+        rows.append({"cal_date": day.strftime("%Y%m%d"), "is_open": 1 if opened else 0})
         day = date.fromordinal(day.toordinal() + 1)
     return TradingCalendar(rows)
+
+
+def _write_vercel_identity(
+    root: Path,
+    *,
+    project_id: str = VERCEL_PROJECT_ID,
+    org_id: str = VERCEL_ORG_ID,
+    project_name: str = VERCEL_PROJECT_NAME,
+    raw: str | None = None,
+) -> Path:
+    dest = root / ".vercel" / "project.json"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if raw is not None:
+        dest.write_text(raw, encoding="utf-8")
+        return dest
+    dest.write_text(
+        json.dumps({"projectId": project_id, "orgId": org_id, "projectName": project_name}),
+        encoding="utf-8",
+    )
+    return dest
 
 
 def _git_repo(path: Path) -> Path:
@@ -230,6 +266,7 @@ def env(tmp_path, monkeypatch):
         json.dumps({"as_of_session": "2026-09-11", "evidence_status": "ACCEPTED", "session_status": "COMPLETE_NO_SIGNAL"}),
         encoding="utf-8",
     )
+    _write_vercel_identity(site)
     monkeypatch.setattr(
         "app.research.duji_daily_pipeline.calendar_resolve.load_official_trade_calendar",
         lambda repo=None: _calendar(),
@@ -237,6 +274,10 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "app.research.duji_daily_pipeline.calendar_resolve.completed_bound",
         lambda now=None: TARGET,
+    )
+    monkeypatch.setattr(
+        "app.research.duji_daily_pipeline.calendar_resolve.default_calendar_extend",
+        lambda: (_ for _ in ()).throw(AssertionError("tests must not call real calendar_extend")),
     )
     identity = lambda root: {"website_git_head": "web" * 8, "lineage": "47680e4"}
     monkeypatch.setattr("app.research.duji_daily_pipeline.pipeline_v1.assert_website_identity", identity)
@@ -529,3 +570,207 @@ def test_no_production_deployment_from_v1_normal_command(env) -> None:
     assert "--prod" not in src
     assert SPEC_PERF_DAILY_HASH == EXPECTED_PERF_SPEC_HASH
     assert PIPELINE_VERSION == "DUJI-DAILY-PIPELINE-V1"
+
+
+NATURAL_NOW = datetime(2026, 9, 14, 16, 0, tzinfo=CN_TZ)
+
+
+def _patch_calendar(monkeypatch, loader):
+    monkeypatch.setattr(
+        "app.research.duji_daily_pipeline.calendar_resolve.load_official_trade_calendar",
+        loader,
+    )
+
+
+def test_natural_stale_calendar_extends_then_resolves(tmp_path, monkeypatch) -> None:
+    stale = _calendar(end=date(2026, 9, 11))
+    fresh = _calendar(end=date(2026, 12, 31))
+    state = {"cal": stale, "extends": 0}
+    _patch_calendar(monkeypatch, lambda repo=None: state["cal"])
+
+    def extend():
+        state["extends"] += 1
+        state["cal"] = fresh
+        return {"RUN_STATUS": "CALENDAR_RESOLVED"}
+
+    resolved = resolve_target_session(tmp_path, now=NATURAL_NOW, extender=extend)
+    assert state["extends"] == 1
+    assert resolved["target_session"] == "2026-09-14"
+    assert resolved["natural_date"] == "2026-09-14"
+    assert date.fromisoformat(resolved["calendar_known_max"]) >= date(2026, 9, 14)
+    assert is_calendar_authoritative(resolved["calendar"], natural=date(2026, 9, 14), bound=date(2026, 9, 14))
+
+
+def test_natural_stale_calendar_extender_failure(tmp_path, monkeypatch) -> None:
+    _patch_calendar(monkeypatch, lambda repo=None: _calendar(end=date(2026, 9, 11)))
+    called = {"n": 0}
+
+    def extend():
+        called["n"] += 1
+        raise RuntimeError("tushare unavailable")
+
+    with pytest.raises(PipelineStop) as err:
+        resolve_target_session(tmp_path, now=NATURAL_NOW, extender=extend)
+    assert err.value.reason == "CALENDAR_NOT_AUTHORITATIVE"
+    assert err.value.stop_code == "STOP_CALENDAR_NOT_AUTHORITATIVE"
+    assert called["n"] == 1
+
+
+def test_natural_stale_calendar_still_insufficient_after_extend(tmp_path, monkeypatch) -> None:
+    _patch_calendar(monkeypatch, lambda repo=None: _calendar(end=date(2026, 9, 11)))
+    called = {"n": 0}
+
+    def extend():
+        called["n"] += 1
+        return {"RUN_STATUS": "CALENDAR_RESOLVED", "NEW_CALENDAR_END": "2026-09-11"}
+
+    with pytest.raises(PipelineStop) as err:
+        resolve_target_session(tmp_path, now=NATURAL_NOW, extender=extend)
+    assert err.value.stop_code == "STOP_CALENDAR_NOT_AUTHORITATIVE"
+    assert called["n"] == 1
+
+
+def test_authoritative_calendar_does_not_call_extender(tmp_path, monkeypatch) -> None:
+    _patch_calendar(monkeypatch, lambda repo=None: _calendar(end=date(2026, 12, 31)))
+    called = {"n": 0}
+
+    def extend():
+        called["n"] += 1
+        raise AssertionError("extender must not run")
+
+    resolved = resolve_target_session(tmp_path, now=NATURAL_NOW, extender=extend)
+    assert called["n"] == 0
+    assert resolved["target_session"] == "2026-09-14"
+
+
+def test_explicit_session_skips_calendar_extend(tmp_path, monkeypatch) -> None:
+    _patch_calendar(monkeypatch, lambda repo=None: _calendar(end=date(2026, 9, 11)))
+    called = {"n": 0}
+
+    def extend():
+        called["n"] += 1
+        raise AssertionError("explicit session must not extend")
+
+    resolved = resolve_target_session(
+        tmp_path,
+        explicit="2026-09-11",
+        now=NATURAL_NOW,
+        extender=extend,
+    )
+    assert called["n"] == 0
+    assert resolved["target_session"] == "2026-09-11"
+
+
+def test_natural_stale_calendar_never_returns_unauthoritative_ahead_state(tmp_path, monkeypatch) -> None:
+    stale = _calendar(end=date(2026, 9, 11))
+    _patch_calendar(monkeypatch, lambda repo=None: stale)
+
+    def extend():
+        return {"RUN_STATUS": "CALENDAR_RESOLVED"}
+
+    with pytest.raises(PipelineStop) as err:
+        resolve_target_session(tmp_path, now=NATURAL_NOW, extender=extend)
+    assert err.value.stop_code == "STOP_CALENDAR_NOT_AUTHORITATIVE"
+    assert calendar_known_max(stale) == date(2026, 9, 11)
+    assert stale.trading_days[-1] == date(2026, 9, 11)
+    assert not is_calendar_authoritative(stale, natural=date(2026, 9, 14), bound=date(2026, 9, 14))
+
+
+def test_correct_vercel_identity_allows_preview(tmp_path) -> None:
+    site = tmp_path / "site"
+    _write_vercel_identity(site)
+    called = {"n": 0}
+
+    def deploy(root):
+        called["n"] += 1
+        return {"url": "https://preview.example", "id": "dpl_ok", "production": False}
+
+    result = deploy_preview(site, deployer=deploy)
+    assert called["n"] == 1
+    assert result["status"] == "PREVIEW_DEPLOYED"
+    assert result["url"] == "https://preview.example"
+
+
+def _identity_stop(site: Path, deployer) -> PipelineStop:
+    with pytest.raises(PipelineStop) as err:
+        deploy_preview(site, deployer=deployer)
+    return err.value
+
+
+def test_missing_vercel_project_json_stops_before_deploy(tmp_path) -> None:
+    site = tmp_path / "site"
+    site.mkdir()
+    called = {"n": 0}
+
+    def deploy(_root):
+        called["n"] += 1
+        raise AssertionError("npx vercel must not run")
+
+    err = _identity_stop(site, deploy)
+    assert err.reason == "VERCEL_PROJECT_IDENTITY_INVALID"
+    assert err.stop_code == "STOP_VERCEL_PROJECT_IDENTITY_INVALID"
+    assert called["n"] == 0
+
+
+def test_malformed_vercel_project_json_stops_before_deploy(tmp_path) -> None:
+    site = tmp_path / "site"
+    _write_vercel_identity(site, raw="{not-json")
+    called = {"n": 0}
+
+    def deploy(_root):
+        called["n"] += 1
+        raise AssertionError("npx vercel must not run")
+
+    err = _identity_stop(site, deploy)
+    assert err.stop_code == "STOP_VERCEL_PROJECT_IDENTITY_INVALID"
+    assert called["n"] == 0
+
+
+def test_wrong_vercel_project_id_stops_before_deploy(tmp_path) -> None:
+    site = tmp_path / "site"
+    _write_vercel_identity(site, project_id="prj_wrong")
+    called = {"n": 0}
+
+    def deploy(_root):
+        called["n"] += 1
+        raise AssertionError("npx vercel must not run")
+
+    err = _identity_stop(site, deploy)
+    assert err.stop_code == "STOP_VERCEL_PROJECT_IDENTITY_INVALID"
+    assert called["n"] == 0
+
+
+def test_wrong_vercel_org_id_stops_before_deploy(tmp_path) -> None:
+    site = tmp_path / "site"
+    _write_vercel_identity(site, org_id="team_wrong")
+    called = {"n": 0}
+
+    def deploy(_root):
+        called["n"] += 1
+        raise AssertionError("npx vercel must not run")
+
+    err = _identity_stop(site, deploy)
+    assert err.stop_code == "STOP_VERCEL_PROJECT_IDENTITY_INVALID"
+    assert called["n"] == 0
+
+
+def test_wrong_vercel_project_name_stops_before_deploy(tmp_path) -> None:
+    site = tmp_path / "site"
+    _write_vercel_identity(site, project_name="duji-production-current")
+    called = {"n": 0}
+
+    def deploy(_root):
+        called["n"] += 1
+        raise AssertionError("npx vercel must not run")
+
+    err = _identity_stop(site, deploy)
+    assert err.stop_code == "STOP_VERCEL_PROJECT_IDENTITY_INVALID"
+    assert called["n"] == 0
+
+
+def test_website_stage_never_auto_links_vercel() -> None:
+    src = Path(inspect.getfile(deploy_preview)).read_text(encoding="utf-8")
+    assert "npx vercel link" not in src
+    assert "vercel link --" not in src
+    assert "assert_vercel_project_identity" in src
+    assert src.index("assert_vercel_project_identity") < src.index("vercel_deploy")

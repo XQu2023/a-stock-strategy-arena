@@ -1,4 +1,11 @@
-"""Daily data completeness gate. PASS or BLOCKED. No best-effort."""
+"""Daily data completeness gate. PASS or BLOCKED. No best-effort.
+
+suspend_d is an EVENT TABLE. Completeness uniqueness is
+(symbol, session, suspend_type, suspend_timing), not (symbol, session).
+Distinct events are preserved and passed to classify_daily_suspend_coexistence.
+Identical event identities fail closed. daily / adj_factor / stock_st stay
+one-row-per-symbol-per-session.
+"""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -33,9 +40,13 @@ from app.research.forward_evidence.constants import (
 from app.research.forward_evidence.data_provider import ForwardEvidenceDataProvider, SourceSnapshot
 from app.research.forward_evidence.dates import is_valid_symbol, parse_ymd
 from app.research.forward_evidence.hashes import sha256_canonical
-from app.research.forward_evidence.suspend_semantics import classify_daily_suspend_coexistence
+from app.research.forward_evidence.suspend_semantics import (
+    FULL_SESSION_TIMING_TOKENS,
+    classify_daily_suspend_coexistence,
+)
 
 SANITY_EMPTY_DAILY_UNIVERSE_MIN = 50
+SUSPEND_EVENT_IDENTITY_FIELDS = ("suspend_type", "suspend_timing")
 
 
 class ForwardEvidenceCompletenessError(RuntimeError):
@@ -116,6 +127,26 @@ def _index_by_symbol(
 
 def _require_columns(row: dict[str, Any], required: tuple[str, ...]) -> bool:
     return all(key in row and row[key] not in (None, "") for key in required)
+
+
+def suspend_event_identity(row: dict[str, Any]) -> tuple[str, str]:
+    """Canonical suspend_d event identity: (suspend_type, suspend_timing)."""
+    kind = str(row.get("suspend_type") or "").strip().upper()
+    timing = "" if row.get("suspend_timing") is None else str(row.get("suspend_timing")).strip()
+    if timing.lower() in FULL_SESSION_TIMING_TOKENS:
+        timing = ""
+    return (kind, timing)
+
+
+def has_identical_suspend_events(rows: list[dict[str, Any]]) -> bool:
+    """True when two rows share the same (suspend_type, suspend_timing) identity."""
+    seen: set[tuple[str, str]] = set()
+    for row in rows:
+        key = suspend_event_identity(row)
+        if key in seen:
+            return True
+        seen.add(key)
+    return False
 
 
 def _classify_daily(
@@ -269,10 +300,11 @@ def evaluate_completeness(
         (daily_idx, "DAILY"),
         (adj_idx, "ADJ_FACTOR"),
         (st_idx, "STOCK_ST"),
-        (sus_idx, "SUSPEND_D"),
     ):
         if any(len(rows) > 1 for rows in mapping.values()):
             _block(reasons, f"DUPLICATE_{label}_SYMBOL")
+    if any(has_identical_suspend_events(rows) for rows in sus_idx.values()):
+        _block(reasons, "DUPLICATE_SUSPEND_D_SYMBOL")
 
     suspend_complete = sources["suspend_d"].status == SOURCE_COMPLETE and not sources["suspend_d"].truncated
     classes = _classify_daily(

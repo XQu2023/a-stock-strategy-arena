@@ -20,13 +20,29 @@ from app.research.duji_daily_pipeline.calendar_resolve import (
     resolve_target_session,
     trading_sessions_through,
 )
+from app.research.duji_daily_pipeline.double_trend_stage import (
+    run_double_trend_stage,
+)
 from app.research.duji_daily_pipeline.errors import PipelineStop
 from app.research.duji_daily_pipeline.fe_stage import FeRunner, run_fe_stage
 from app.research.duji_daily_pipeline.lock import acquire_lock, release_lock
 from app.research.duji_daily_pipeline.perf_stage import PerfRunner, perf_commit_path, run_perf_stage
-from app.research.duji_daily_pipeline.publisher_stage import PublisherRunner, isolated_output_root, run_publisher_stage
-from app.research.duji_daily_pipeline.receipt import PIPELINE_VERSION, append_stage, new_receipt, write_receipt
-from app.research.duji_daily_pipeline.semantic_gate import classify_same_date_diff, coverage, validate_candidate
+from app.research.duji_daily_pipeline.publisher_stage import (
+    PublisherRunner,
+    isolated_output_root,
+    run_publisher_stage,
+)
+from app.research.duji_daily_pipeline.receipt import (
+    PIPELINE_VERSION,
+    append_stage,
+    new_receipt,
+    write_receipt,
+)
+from app.research.duji_daily_pipeline.semantic_gate import (
+    classify_same_date_diff,
+    coverage,
+    validate_candidate,
+)
 from app.research.duji_daily_pipeline.website_stage import (
     CommitFn,
     DeployFn,
@@ -47,7 +63,9 @@ from app.research.duji_daily_pipeline.website_stage import (
     website_latest_session,
 )
 from app.research.forward_evidence.hashes import canonical_json
-from app.research.forward_evidence.manual_live_session import existing_committed_session as _fe_exists
+from app.research.forward_evidence.manual_live_session import (
+    existing_committed_session as _fe_exists,
+)
 from app.research.forward_evidence.paths import repo_root
 
 PRODUCTION_DEPLOY_FORBIDDEN = True
@@ -67,6 +85,7 @@ class PipelineHooks:
     production_deploy: Callable[[Path], Any] | None = None
     token_available: bool | None = None
     calendar_extender: CalendarExtender | None = None
+    double_trend_runner: Callable[..., dict[str, Any]] | None = None
 
 
 def research_head(repo: Path) -> str:
@@ -167,6 +186,38 @@ def run_pipeline_v1(
         )
         receipt["fe"] = {"status": fe["status"], "hash": fe.get("hash"), "latest": fe.get("latest"), "sessions": fe.get("sessions")}
         append_stage(receipt, "FE_READY", "PASS", latest=fe.get("latest"), hash=fe.get("hash"))
+
+        try:
+            double_trend = (
+                hooks.double_trend_runner or run_double_trend_stage
+            )(
+                repo=root,
+                website_root=site,
+                session_date=resolved["target_session"],
+                dry_run=dry_run,
+            )
+            receipt["double_trend"] = double_trend
+            append_stage(
+                receipt,
+                "A20_A40_READY",
+                "PASS",
+                publication_status=double_trend.get("publication_status"),
+                artifact_hash=double_trend.get("artifact_hash"),
+            )
+        except Exception as exc:
+            receipt["double_trend"] = {
+                "execution_status": "FAIL",
+                "publication_status": "NOT_PUBLISHED",
+                "error_code": getattr(exc, "reason", type(exc).__name__),
+                "error": str(exc),
+                "resolved_session": resolved["target_session"],
+            }
+            append_stage(
+                receipt,
+                "A20_A40_READY",
+                "FAIL",
+                error_code=receipt["double_trend"]["error_code"],
+            )
 
         perf = run_perf_stage(
             root,

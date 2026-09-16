@@ -33,7 +33,11 @@ REQUIRED_MARKERS = (
     "tests/test_today_history_semantics_v1.py",
 )
 LEDGER = Path("data/duji_public/v1")
-DATA_ALLOWLIST_PREFIX = "data/duji_public/v1/"
+DOUBLE_TREND_LATEST = "data/duji_double_trend/v1/latest.json"
+DATA_ALLOWLIST_PREFIXES = (
+    "data/duji_public/v1/",
+    "data/duji_double_trend/v1/",
+)
 RELEVANT_TESTS = (
     "tests/test_today_history_semantics_v1.py",
     "tests/test_observation_path_v44.py",
@@ -41,6 +45,7 @@ RELEVANT_TESTS = (
     "tests/test_public_ledger_home_v1.py",
     "tests/test_pwa_v1.py",
     "tests/test_auto_update_v1.py",
+    "tests/test_unified_production_baseline_v1.py",
 )
 
 IngestFn = Callable[..., dict[str, Any]]
@@ -105,6 +110,7 @@ def assert_no_unrelated_dirty(root: Path, *, session_date: str) -> list[str]:
         f"{LEDGER}/latest.json",
         f"{LEDGER}/run_status.json",
         f"{LEDGER}/snapshots/{session_date}.json",
+        DOUBLE_TREND_LATEST,
     }
     blocked: list[str] = []
     for raw in _porcelain(root):
@@ -357,7 +363,7 @@ def commit_website_data(
     changed = []
     for raw in proc.stdout.splitlines():
         rel = raw[3:].strip().replace("\\", "/")
-        if rel.startswith(DATA_ALLOWLIST_PREFIX):
+        if any(rel.startswith(prefix) for prefix in DATA_ALLOWLIST_PREFIXES):
             changed.append(rel)
         elif raw.strip():
             raise PipelineStop("NON_DATA_DIFF", f"non-data website change {rel}")

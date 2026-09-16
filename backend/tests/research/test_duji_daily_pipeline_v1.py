@@ -325,6 +325,20 @@ def _hooks(snapshot: dict, **extra) -> PipelineHooks:
         website_commit=extra.get("website_commit", lambda *a, **k: None),
         anti_rollback=extra.get("anti_rollback", lambda _site: {"ok": True, "code": "PASS"}),
         token_available=extra.get("token_available", True),
+        double_trend_runner=extra.get(
+            "double_trend_runner",
+            lambda **kwargs: {
+                "execution_status": "VALID_ZERO_EVENTS",
+                "resolved_session": kwargs["session_date"],
+                "data_complete": True,
+                "a20_event_count": 0,
+                "a40_event_count": 0,
+                "publication_status": "DRY_RUN_NOT_PUBLISHED"
+                if kwargs["dry_run"]
+                else "PUBLISHED_ATOMICALLY",
+                "artifact_hash": "d" * 64,
+            },
+        ),
     )
 
 
@@ -394,6 +408,47 @@ def test_fe_failure_stops_perf(env) -> None:
         run_pipeline_v1(repo=repo, website_root=site, hooks=hooks)
     assert err.value.reason == "FE_EXECUTION_FAILED"
     assert calls["perf"] == 0
+
+
+def test_a20_a40_failure_does_not_block_s9(env) -> None:
+    repo, site, snap = env
+    _ready(repo, TARGET)
+    calls = {"perf": 0, "publisher": 0}
+
+    def double_trend(**_kwargs):
+        raise PipelineStop("A20_A40_ENGINE_FAILED", "simulated")
+
+    def perf(*_args, **_kwargs):
+        calls["perf"] += 1
+        from app.research.forward_evidence.performance_session import PerfSessionResult
+
+        return PerfSessionResult(
+            observation_session=TARGET.isoformat(),
+            session_id=f"PERF-{TARGET.isoformat()}",
+            status="COMMITTED",
+        )
+
+    def publisher(*args, **kwargs):
+        calls["publisher"] += 1
+        return _publisher(snap)(*args, **kwargs)
+
+    hooks = _hooks(
+        snap,
+        repo=repo,
+        double_trend_runner=double_trend,
+        perf_runner=perf,
+        publisher_runner=publisher,
+    )
+    receipt = run_pipeline_v1(
+        repo=repo,
+        website_root=site,
+        dry_run=True,
+        hooks=hooks,
+    )
+    assert calls == {"perf": 0, "publisher": 1}
+    assert receipt["double_trend"]["execution_status"] == "FAIL"
+    assert receipt["double_trend"]["error_code"] == "A20_A40_ENGINE_FAILED"
+    assert receipt["publisher"]["status"] == "PUBLISHER_READY"
 
 
 def test_perf_failure_stops_publisher(env) -> None:

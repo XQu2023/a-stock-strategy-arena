@@ -62,6 +62,7 @@ def new_receipt(*, run_id: str, dry_run: bool) -> dict[str, Any]:
         "website_git_head": None,
         "stages": [],
         "fe": {},
+        "double_trend": {},
         "perf": {},
         "publisher": {},
         "website": {},

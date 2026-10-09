@@ -212,6 +212,7 @@ class FrozenOosPathSignalComputer:
         self.practical: list[str] = []
         self.names: dict[str, str] = {}
         self.quality: dict[str, Any] = {}
+        self.extended = None
 
     def score_session(
         self,
@@ -239,6 +240,7 @@ class FrozenOosPathSignalComputer:
             forward_days=self.forward_days,
         )
         self.quality = quality
+        self.extended = extended
         if session_date not in extended.dates:
             return []
         i = list(extended.dates).index(session_date)

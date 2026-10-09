@@ -46,6 +46,8 @@ from app.research.forward_evidence.live_fetch import (
     snapshots_from_fetch,
 )
 from app.research.forward_evidence.live_s9 import FrozenOosPathSignalComputer
+from app.research.duji_strength_evidence_contract_v1.contract import apply_strength_contract
+from app.research.duji_strength_evidence_contract_v1.errors import StrengthEvidenceError
 from app.research.forward_evidence.paths import production_vault_root, repo_root
 from app.research.forward_evidence.runner import DeterministicForwardEvidenceRunner
 from app.research.forward_evidence.source_guards import require_d2_identity, require_s9_identity
@@ -559,7 +561,9 @@ def _execute_session(repo: Path, report: dict[str, Any], session_date: date) -> 
     report["new_practical_v1_signals"] = len(computer.practical)
     report["today_s9_signals"] = [_label(symbol, names) for symbol in computer.original_s9]
     report["today_practical_v1_signals"] = [_label(symbol, names) for symbol in computer.practical]
-    report["s9_stock_rows"] = [
+    s9_before = list(computer.original_s9)
+    practical_before = list(computer.practical)
+    s9_seed = [
         {
             "signal_date": session_date.isoformat(),
             "ts_code": symbol,
@@ -569,6 +573,43 @@ def _execute_session(repo: Path, report: dict[str, Any], session_date: date) -> 
         }
         for symbol in computer.original_s9
     ]
+    try:
+        contract = apply_strength_contract(
+            s9_seed,
+            session_date=session_date,
+            computer=computer,
+            reports_dir=vault.root / "daily_reports",
+            repo=repo,
+            report=report,
+            extra_days=extra,
+        )
+    except StrengthEvidenceError:
+        raise
+    report["s9_stock_rows"] = contract["rows"]
+    report["strength_evidence_contract"] = {
+        "final_status": contract.get("final_status"),
+        "contract_required": contract.get("contract_required"),
+        "historical_frozen": contract.get("historical_frozen"),
+        "replay_match": contract.get("replay_match"),
+        "wrote_evidence": contract.get("wrote_evidence"),
+    }
+    if [row["ts_code"] for row in report["s9_stock_rows"]] != s9_before:
+        raise RuntimeError("strength annotation changed S9 membership")
+    if [
+        row["ts_code"]
+        for row in report["s9_stock_rows"]
+        if row.get("Practical_V1") == "YES"
+    ] != practical_before:
+        raise RuntimeError("strength annotation changed Practical membership")
+    report["today_s9_display"] = [row.get("strength_display") or "" for row in report["s9_stock_rows"]]
+    report["s9_selection_changed_by_strength"] = False
+    report["practical_selection_changed_by_strength"] = False
+    for row in report["s9_stock_rows"]:
+        print(
+            f"{row.get('ts_code')} {row.get('name')} S9=YES Practical={row.get('Practical_V1')} "
+            f"strength_score={row.get('strength_score')} strength_label={row.get('strength_label')}",
+            flush=True,
+        )
     report["new_d1_entries"] = result.get("new_entries", 0)
     report["new_d3_d2_10"] = result.get("new_diagnostics_d2_10", 0)
     report["new_d3_d2_03"] = result.get("new_diagnostics_d2_03", 0)

@@ -1,0 +1,17 @@
+{
+  "schema": "duji_strength_incident.v1",
+  "incident_id": "STRENGTH_INCIDENT_20260930",
+  "session": "2026-09-30",
+  "status": "OPERATIONALLY_DEGRADED_UNRATED",
+  "backfill_allowed": false,
+  "reason": "NOT_REPRODUCIBLE_INPUT_STATE_MISSING",
+  "official_strength": "未评级",
+  "public_display": "暂无",
+  "s9_count": 12,
+  "practical_count": 12,
+  "cause": "missing production reference artifact eligible_events_v1.jsonl at FE time",
+  "historical_reconstruction": "NOT_PROVABLE",
+  "fe_rewrite_allowed": false,
+  "snapshot_sidecar_rewrite_allowed": false,
+  "deploy_historical_correction_allowed": false
+}

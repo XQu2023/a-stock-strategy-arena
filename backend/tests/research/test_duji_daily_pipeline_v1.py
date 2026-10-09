@@ -25,6 +25,7 @@ from app.research.duji_daily_pipeline.website_stage import (
     VERCEL_ORG_ID,
     VERCEL_PROJECT_ID,
     VERCEL_PROJECT_NAME,
+    _same_date_enrichment,
     deploy_preview,
     ingest_candidate,
     write_run_status_unless_semantic_noop,
@@ -830,6 +831,12 @@ def test_website_stage_never_auto_links_vercel() -> None:
     assert "vercel link --" not in src
     assert "assert_vercel_project_identity" in src
     assert src.index("assert_vercel_project_identity") < src.index("vercel_deploy")
+
+
+def test_same_date_enrichment_pins_run_status_to_published_session() -> None:
+    src = Path(inspect.getfile(_same_date_enrichment)).read_text(encoding="utf-8")
+    assert "session_finalize_now(session_date)" in src
+    assert "export_run_status(" in src
 
 
 def test_already_current_generated_at_only_does_not_mutate_or_commit(env) -> None:

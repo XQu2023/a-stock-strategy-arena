@@ -15,6 +15,9 @@ from app.research.duji_publisher.constants import (
 )
 from app.research.duji_publisher.gate import commit_for_session
 from app.research.duji_publisher.reader import load_commits, load_daily_report
+from app.research.duji_strength_evidence_contract_v1.contract import assert_session_contract
+from app.research.duji_strength_evidence_contract_v1.errors import StrengthEvidenceError
+from app.research.duji_strength_evidence_contract_v1.paths import contract_required
 from app.research.forward_evidence.events import DuplicateNaturalKeyError
 from app.research.forward_evidence.hashes import sha256_file
 from app.research.forward_evidence.manual_live_session import existing_committed_session, run_session
@@ -62,6 +65,11 @@ def verify_fe_session(repo: Path, session: date) -> dict[str, Any]:
     integrity = str(runner.get("integrity") or INTEGRITY_OK)
     if before != PROTECTED_OK or after != PROTECTED_OK or integrity != INTEGRITY_OK:
         raise PipelineStop("FE_PROTECTED_INTEGRITY", "protected fingerprints not 37/37 OK")
+    if contract_required(session):
+        try:
+            assert_session_contract(repo, session)
+        except StrengthEvidenceError as exc:
+            raise PipelineStop(exc.reason, str(exc)) from exc
     return {
         "session": day,
         "status": "FE_READY",
@@ -112,6 +120,8 @@ def run_fe_stage(
             raise PipelineStop("TOKEN_UNAVAILABLE", str(exc) or f"token missing for FE {day}") from exc
         except DuplicateNaturalKeyError as exc:
             raise PipelineStop("DUPLICATE_NATURAL_KEY", str(exc)) from exc
+        except StrengthEvidenceError as exc:
+            raise PipelineStop(exc.reason, str(exc)) from exc
         except PipelineStop:
             raise
         except Exception as exc:

@@ -13,7 +13,13 @@ from app.research.duji_publisher.constants import (
     SESSION_ACCEPTED,
 )
 from app.research.duji_publisher.errors import RejectedError
+from datetime import date
+from pathlib import Path
+
 from app.research.duji_publisher.reader import ReportConflict, load_daily_report
+from app.research.duji_strength_evidence_contract_v1.contract import assert_session_contract
+from app.research.duji_strength_evidence_contract_v1.errors import StrengthEvidenceError
+from app.research.duji_strength_evidence_contract_v1.paths import contract_required
 
 
 def commit_for_session(commits: list[dict[str, Any]], session_id: str) -> dict[str, Any] | None:
@@ -88,6 +94,13 @@ def gate_session(
     event_hashes = (snapshot_events[0].get("values") or {}).get("source_hashes") or {}
     if report_hashes and event_hashes and report_hashes != event_hashes:
         raise RejectedError("REJECT_SOURCE_CONFLICT", "source snapshot hashes disagree")
+    if session_date and contract_required(date.fromisoformat(session_date)):
+        vault = Path(vault_root)
+        research_root = vault.parents[1] if vault.name == "forward_evidence" else vault
+        try:
+            assert_session_contract(research_root, date.fromisoformat(session_date))
+        except StrengthEvidenceError as exc:
+            raise RejectedError("REJECT_STRENGTH_EVIDENCE", str(exc)) from exc
     return {"commit": commit, "report": report, "events": events}
 
 

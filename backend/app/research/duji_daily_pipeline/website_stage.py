@@ -290,7 +290,11 @@ def _same_date_enrichment(
     ledger = ingest_mod.website_ledger(website_root)
     daily.atomic_write_text(dest, incoming.decode("utf-8"))
     daily.atomic_write_text(ledger / "latest.json", daily.canonical_json(checked["latest"]))
-    daily.export_run_status(app_root=website_root, vault_root=vault_root)
+    daily.export_run_status(
+        app_root=website_root,
+        vault_root=vault_root,
+        now=daily.session_finalize_now(session_date),
+    )
     return {
         "ok": True,
         "path": "SAME_DATE_PERF_ENRICHMENT",

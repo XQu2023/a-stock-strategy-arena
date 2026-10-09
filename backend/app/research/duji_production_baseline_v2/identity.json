@@ -1,0 +1,21 @@
+{
+  "schema": "duji_production_baseline_v2.v1",
+  "module_id": "DUJI_PRODUCTION_BASELINE_V2",
+  "frozen_at": "2026-10-09T10:47:28+00:00",
+  "runtime_engineering_baseline_sha": "26c6184f7f4a123aea6503858639a3556a5a6f0b",
+  "website_engineering_baseline_sha": "38aa1460788940e27d401e4898401f29468a3b09",
+  "census": {
+    "root": "/Users/user/duji-census",
+    "git": false,
+    "bse_listing_sha256": "3a27534706a7e2003494eddc0ad96f7dd26d5bd5b5629930d65dc03ab1f08cf4",
+    "bse_listing_rel": "research/double_stock/census_v1/audits/bse_listing_date_authority.csv"
+  },
+  "strength_protocol_sha256": "a95c77883c7c7d855e1f4a1172fa34b51ee9d526b5636297b66c30b197d7d4ac",
+  "strength_reference_sha256": "d4a49fd8a0a5b9e67b262fdc5e27c849fd4f8da799e85b01a140c86cca637a6b",
+  "strength_reference_n": 28140,
+  "setup_manifest_sha256": "df1ae69acccc06987f62018bd8ad6a36227467d7a1bc1428d7363e9521c9b5ae",
+  "runtime_dependency_module_sha256": "b26a8102d6b66111767c3beb44fccff4487fc3a834e3e14f9e801c8fc6e2f367",
+  "strength_contract_py_sha256": "5a7549e6c9aeea59e2d7f4c3095c83cc53978f5ffa24980a5d7f3452c9351a3b",
+  "protected_fingerprint": "37/37",
+  "notes": "Accepted 2026-10-08 engineering is baseline. Website NON_DATA_DIFF remains fail-closed for non-allowlisted paths."
+}
